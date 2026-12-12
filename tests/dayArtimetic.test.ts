@@ -165,8 +165,23 @@ describe('KenatDiffInMonthsTests', () => {
   test('Earlier date minus later date within same year returns negative', () => {
     const a = new Kenat('2016/05/01');
     const b = new Kenat('2016/06/06');
-    expect(a.diffInMonths(b)).toBe(-2); 
-    // Explanation: totalMonths difference is -1, but day 1 < 6 subtracts 1 more month = -2
+    expect(a.diffInMonths(b)).toBe(-1);
+    // 1 month and 5 days apart: the negative of b.diffInMonths(a)
+    expect(b.diffInMonths(a)).toBe(1);
+  });
+
+  test('Earlier date with a later day of month counts only full months', () => {
+    const a = new Kenat('2016/01/10');
+    const b = new Kenat('2016/02/05'); // 25 days later
+    expect(a.diffInMonths(b)).toBe(0);
+    expect(b.diffInMonths(a)).toBe(0);
+  });
+
+  test('Earlier date in the same month returns zero', () => {
+    const a = new Kenat('2016/05/01');
+    const b = new Kenat('2016/05/20');
+    expect(a.diffInMonths(b)).toBe(0);
+    expect(b.diffInMonths(a)).toBe(0);
   });
 
   test('Crossing year boundary', () => {

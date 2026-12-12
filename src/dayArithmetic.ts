@@ -136,8 +136,11 @@ export function diffInMonths(a: EthiopianDate, b: EthiopianDate): number {
     const totalMonthsB = b.year * 13 + (b.month - 1);
     let diff = totalMonthsA - totalMonthsB;
 
-    if (a.day < b.day) {
+    // Only count full months: drop the last, partial month in either direction.
+    if (diff > 0 && a.day < b.day) {
         diff -= 1;
+    } else if (diff < 0 && a.day > b.day) {
+        diff += 1;
     }
 
     return diff;
