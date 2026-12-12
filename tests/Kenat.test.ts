@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import { Kenat } from '../src/Kenat.js';
 
 describe('Kenat class', () => {
@@ -242,5 +243,31 @@ describe('Calendar preference option', () => {
             expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/); // no +12h or similar non-standard suffix
             expect(new Date(iso).toString()).not.toBe('Invalid Date');
         });
+    });
+});
+
+describe('distanceToHoliday()', () => {
+    // September 15, 2026 is Meskerem 5, 2019, four days after Enkutatash (Meskerem 1, 2019).
+    beforeEach(() => {
+        jest.useFakeTimers({ now: new Date(2026, 8, 15, 12, 0) });
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test('direction past uses the most recent occurrence', () => {
+        expect(Kenat.distanceToHoliday('enkutatash', { direction: 'past', units: ['days'] }))
+            .toEqual({ sign: -1, totalDays: 4, days: 4 });
+    });
+
+    test('direction auto picks the nearer past occurrence', () => {
+        expect(Kenat.distanceToHoliday('enkutatash', { direction: 'auto', units: ['days'] }))
+            .toEqual({ sign: -1, totalDays: 4, days: 4 });
+    });
+
+    test('direction future uses the next occurrence', () => {
+        expect(Kenat.distanceToHoliday('enkutatash', { direction: 'future', units: ['days'] }))
+            .toEqual({ sign: 1, totalDays: 362, days: 362 });
     });
 });
