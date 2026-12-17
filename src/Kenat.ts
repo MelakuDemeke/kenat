@@ -5,6 +5,7 @@ import { Time } from './Time.js';
 import { toGeez } from './geezConverter.js';
 import { getBahireHasab } from './bahireHasab.js';
 import { MonthGrid } from './MonthGrid.js';
+import type { MonthGridHijriMonth } from './MonthGrid.js';
 import { getHolidaysInMonth, getHoliday } from './holidays.js';
 import { getEthiopianDaysInMonth, isValidEthiopianDate, isEthiopianLeapYear, getWeekday } from './utils.js';
 import {
@@ -78,6 +79,10 @@ export interface StaticCalendarOptions {
     weekStart?: number;
     holidayFilter?: string | string[] | null;
     mode?: 'christian' | 'muslim' | 'public' | null;
+    /** Show Hijri dates (see MonthGridConfig.showHijri). Defaults to true in 'muslim' mode. */
+    showHijri?: boolean;
+    /** Hijri day adjustment, -2..2 (see MonthGridConfig.hijriAdjustment). */
+    hijriAdjustment?: number;
 }
 
 export interface StaticMonthCalendar {
@@ -86,6 +91,8 @@ export interface StaticMonthCalendar {
     year: number | string;
     headers: string[];
     days: unknown[];
+    /** Present when Hijri dates are shown. */
+    hijriMonths?: MonthGridHijriMonth[];
 }
 
 export interface DistanceOptions {
@@ -451,7 +458,7 @@ export class Kenat {
 
 
     static getMonthCalendar(year: number, month: number, options: StaticCalendarOptions = {}): StaticMonthCalendar {
-        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, mode = "public" } = options;
+        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, mode = "public", showHijri, hijriAdjustment } = options;
 
         const monthGrid = MonthGrid.create({
             year,
@@ -460,7 +467,9 @@ export class Kenat {
             weekdayLang,
             weekStart,
             holidayFilter,
-            mode
+            mode,
+            showHijri,
+            hijriAdjustment
         });
 
         return {
@@ -468,7 +477,8 @@ export class Kenat {
             monthName: monthGrid.monthName,
             year: monthGrid.year,
             headers: monthGrid.headers,
-            days: monthGrid.days
+            days: monthGrid.days,
+            ...(monthGrid.hijriMonths ? { hijriMonths: monthGrid.hijriMonths } : {})
         };
     }
 
@@ -490,7 +500,7 @@ export class Kenat {
      *   - {Array<Array<Object>>} days: The grid of day objects for the month.
      */
     static getYearCalendar(year: number, options: StaticCalendarOptions = {}): StaticMonthCalendar[] {
-        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null } = options;
+        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, showHijri, hijriAdjustment } = options;
         const fullYear: StaticMonthCalendar[] = [];
 
         for (let month = 1; month <= 13; month++) {
@@ -500,7 +510,9 @@ export class Kenat {
                 useGeez,
                 weekdayLang,
                 weekStart,
-                holidayFilter // Pass filter to MonthGrid
+                holidayFilter, // Pass filter to MonthGrid
+                showHijri,
+                hijriAdjustment
             });
 
             fullYear.push({
@@ -508,7 +520,8 @@ export class Kenat {
                 monthName: monthGrid.monthName,
                 year: monthGrid.year,
                 headers: monthGrid.headers,
-                days: monthGrid.days
+                days: monthGrid.days,
+                ...(monthGrid.hijriMonths ? { hijriMonths: monthGrid.hijriMonths } : {})
             });
         }
 

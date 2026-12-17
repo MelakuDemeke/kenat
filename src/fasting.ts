@@ -6,9 +6,17 @@ import { toEC, toGC } from './conversions.js';
 import { getWeekday, getEthiopianDaysInMonth, isEthiopianLeapYear, validateNumericInputs, validateEthiopianDateObject } from './utils.js';
 import type { EthiopianDate, Lang, DateRange } from './types.js';
 
+/** Days from Fasika to the first and last day of each part of Great Lent. */
+const lentParts: Record<string, [number, number]> = {
+    [FastingKeys.TSOME_HIRKAL]: [-55, -48],
+    [FastingKeys.TSOME_ARBA]: [-47, -8],
+    [FastingKeys.HIMAMAT]: [-7, -1],
+};
+
 /**
  * Calculates the start and end dates of a specific fasting period for a given year.
- * @param {'ABIY_TSOME' | 'TSOME_HAWARYAT' | 'TSOME_NEBIYAT' | 'NINEVEH' | 'FILSETA' | 'RAMADAN' | 'GAHAD'} fastKey - The key for the fast.
+ * @param {string} fastKey - One of FastingKeys (e.g. 'ABIY_TSOME', 'TSOME_HIRKAL', 'TSOME_ARBA', 'HIMAMAT', 'TSOME_HAWARYAT',
+ *   'TSOME_NEBIYAT', 'GAHAD', 'GAHAD_GENNA', 'NINEVEH', 'FILSETA', 'TSOME_TSIGE', 'RAMADAN').
  * @param {number} ethiopianYear - The Ethiopian year.
  * @returns {{start: object, end: object}|null} An object with start and end PLAIN date objects.
  */
@@ -54,10 +62,28 @@ export function getFastingPeriod(fastKey: string, ethiopianYear: number): DateRa
         }
 
         case FastingKeys.FILSETA: {
-            // Nehase 1 to Nehase 14
+            // Nehase 1 to Nehase 15; the Feast of the Assumption is Nehase 16.
             const start: EthiopianDate = { year: ethiopianYear, month: 12, day: 1 };
-            const end: EthiopianDate = { year: ethiopianYear, month: 12, day: 14 };
+            const end: EthiopianDate = { year: ethiopianYear, month: 12, day: 15 };
             return { start, end };
+        }
+
+        case FastingKeys.TSOME_HIRKAL:
+        case FastingKeys.TSOME_ARBA:
+        case FastingKeys.HIMAMAT: {
+            // Great Lent's 55 days: Tsome Hirkal (8), Tsome Arba (40), Himamat (7).
+            const fasika = bh.movableFeasts.fasika?.ethiopian;
+            if (!fasika) return null;
+            const [first, last] = lentParts[fastKey];
+            return { start: addDays(fasika, first), end: addDays(fasika, last) };
+        }
+
+        case FastingKeys.TSOME_TSIGE: {
+            // Optional fast, Meskerem 26 to Hidar 6.
+            return {
+                start: { year: ethiopianYear, month: 1, day: 26 },
+                end: { year: ethiopianYear, month: 3, day: 6 },
+            };
         }
 
         case FastingKeys.RAMADAN: {
@@ -66,15 +92,20 @@ export function getFastingPeriod(fastKey: string, ethiopianYear: number): DateRa
         }
 
         case FastingKeys.GAHAD: {
-            // When Timket (Tir 11) falls on a Wednesday or Friday, the weekly
-            // fast moves to its eve, Tir 10. (Genna's eve is already inside
-            // Tsome Nebiyat.)
-            const weekday = getWeekday({ year: ethiopianYear, month: 5, day: 11 });
-            if (weekday === 3 || weekday === 5) {
-                const eve: EthiopianDate = { year: ethiopianYear, month: 5, day: 10 };
-                return { start: eve, end: { ...eve } };
-            }
-            return null;
+            // The eve of Timket (Tir 11), kept as a fast day every year.
+            return {
+                start: { year: ethiopianYear, month: 5, day: 10 },
+                end: { year: ethiopianYear, month: 5, day: 10 },
+            };
+        }
+
+        case FastingKeys.GAHAD_GENNA: {
+            // The eve of Genna, every year (also the last day of Tsome Nebiyat).
+            const day = gennaDay(ethiopianYear) - 1;
+            return {
+                start: { year: ethiopianYear, month: 4, day },
+                end: { year: ethiopianYear, month: 4, day },
+            };
         }
 
         default:
@@ -112,15 +143,24 @@ function alignRamadanEndWithConfirmedEid(period: DateRange): DateRange {
     return period;
 }
 
-/** Genna (Tahsas 29, or Tahsas 28 in the year after a leap year) or Timket (Tir 11). */
-function isGennaOrTimket({ year, month, day }: EthiopianDate): boolean {
-    const gennaDay = isEthiopianLeapYear(year - 1) ? 28 : 29;
-    return (month === 4 && day === gennaDay) || (month === 5 && day === 11);
+/** Genna is Tahsas 29, or Tahsas 28 in the year after a leap year. */
+function gennaDay(year: number): number {
+    return isEthiopianLeapYear(year - 1) ? 28 : 29;
+}
+
+/**
+ * Genna, Timket (Tir 11) and Meskel (Meskerem 17) are feasts: when they fall on
+ * a Wednesday or Friday, the weekly fast is not kept that day.
+ */
+function isFeastThatCancelsWeeklyFast({ year, month, day }: EthiopianDate): boolean {
+    return (month === 4 && day === gennaDay(year))
+        || (month === 5 && day === 11)
+        || (month === 1 && day === 17);
 }
 
 /**
  * Returns fasting information (names, descriptions, period) for a given fast and year.
- * @param {'ABIY_TSOME'|'TSOME_HAWARYAT'|'TSOME_NEBIYAT'|'NINEVEH'|'FILSETA'|'RAMADAN'|'GAHAD'} fastKey
+ * @param {string} fastKey - One of FastingKeys
  * @param {number} ethiopianYear
  * @param {{lang?: 'amharic'|'english'}} options
  * @returns {{ key: string, name: string, description: string, period: { start: object, end: object } } | null}
@@ -162,7 +202,7 @@ export function getFastingInfo(fastKey: string, ethiopianYear: number, options: 
  * - Fasting occurs every Wednesday and Friday.
  * - Exception: for the 50 days after Easter (Fasika) up to and including Pentecost (Paraclete),
  *   Wednesdays and Fridays are NOT considered fasting days.
- * - Exception: Genna and Timket are not fasting days when they fall on a Wednesday or Friday.
+ * - Exception: Genna, Timket and Meskel are not fasting days when they fall on a Wednesday or Friday.
  *
  * @param {{year:number, month:number, day:number}} etDate - Ethiopian date object.
  * @returns {boolean} true if it's a fasting day, false otherwise.
@@ -174,9 +214,9 @@ function isTsomeDihnetFastDay(etDate: EthiopianDate): boolean {
     const isWedOrFri = (weekday === 3 || weekday === 5);
     if (!isWedOrFri) return false;
 
-    // Genna and Timket are feasts: when they fall on a Wednesday or Friday the
-    // weekly fast is not kept that day (it moves to the eve, see GAHAD).
-    if (isGennaOrTimket(etDate)) return false;
+    // Genna, Timket and Meskel are feasts: when they fall on a Wednesday or
+    // Friday the weekly fast is not kept that day.
+    if (isFeastThatCancelsWeeklyFast(etDate)) return false;
 
     // Get Easter (Fasika) for the year and apply 50-day exception window
     const bh = getBahireHasab(etDate.year);
@@ -197,7 +237,7 @@ function isTsomeDihnetFastDay(etDate: EthiopianDate): boolean {
 /**
  * Return an array of day numbers in the given Ethiopian month that belong to a fasting period.
  * For TSOME_DIHENET, it returns all Wednesdays and Fridays excluding the 50-day period after Easter (through Pentecost)
- * and Genna/Timket.
+ * and Genna/Timket/Meskel.
  * For fixed/range fasts, it returns the days intersecting the fast period.
  *
  * @param {string} fastKey - One of FastingKeys

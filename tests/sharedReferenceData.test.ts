@@ -12,6 +12,8 @@ import { getHoliday, getHolidaysForYear } from '../src/holidays.js';
 import { getFastingPeriod } from '../src/fasting.js';
 import { FastingKeys } from '../src/constants.js';
 import { Time } from '../src/Time.js';
+import { gregorianToHijri, hijriToGregorian } from '../src/hijri.js';
+import { getIslamicObservances } from '../src/observances.js';
 import type { EthiopianDate, GregorianDate } from '../src/types.js';
 
 type Triple = [number, number, number];
@@ -28,8 +30,16 @@ interface ReferenceData {
         nineveh: [string, string];
         tsomeNebiyat: [Triple, Triple];
         tsomeHawaryatEnd: Triple;
-        gahad: Triple | null;
+        tsomeHirkal: [string, string];
+        tsomeArba: [string, string];
+        himamat: [string, string];
+        filseta: [Triple, Triple];
+        tsomeTsige: [Triple, Triple];
+        gahad: Triple;
+        gahadGenna: Triple;
     }>;
+    hijri: { gregorian: string; hijri: Triple }[];
+    ramadanStarts: Record<string, string>;
     geez: [number, string][];
     ethiopianTime: [number, number, string][];
 }
@@ -102,8 +112,46 @@ describe('shared reference data', () => {
             expect([year, eth(nebiyat.start), eth(nebiyat.end)]).toEqual([year, ...fasts.tsomeNebiyat]);
             const hawaryat = getFastingPeriod(FastingKeys.TSOME_HAWARYAT, y)!;
             expect([year, eth(hawaryat.end)]).toEqual([year, fasts.tsomeHawaryatEnd]);
-            const gahad = getFastingPeriod(FastingKeys.GAHAD, y);
-            expect([year, gahad && eth(gahad.start)]).toEqual([year, fasts.gahad]);
+            for (const [key, name] of [
+                [FastingKeys.TSOME_HIRKAL, 'tsomeHirkal'],
+                [FastingKeys.TSOME_ARBA, 'tsomeArba'],
+                [FastingKeys.HIMAMAT, 'himamat'],
+            ] as const) {
+                const p = getFastingPeriod(key, y)!;
+                expect([year, name, isoOfEth(p.start), isoOfEth(p.end)]).toEqual([year, name, ...fasts[name]]);
+            }
+            for (const [key, name] of [
+                [FastingKeys.FILSETA, 'filseta'],
+                [FastingKeys.TSOME_TSIGE, 'tsomeTsige'],
+            ] as const) {
+                const p = getFastingPeriod(key, y)!;
+                expect([year, name, eth(p.start), eth(p.end)]).toEqual([year, name, ...fasts[name]]);
+            }
+            expect([year, eth(getFastingPeriod(FastingKeys.GAHAD, y)!.start)]).toEqual([year, fasts.gahad]);
+            expect([year, eth(getFastingPeriod(FastingKeys.GAHAD_GENNA, y)!.start)]).toEqual([year, fasts.gahadGenna]);
+        }
+    });
+
+    test('Hijri (Umm al-Qura) dates in both directions', () => {
+        for (const c of DATA.hijri) {
+            const [y, m, d] = parseIso(c.gregorian);
+            const h = gregorianToHijri({ year: y, month: m, day: d });
+            expect([c.gregorian, [h.year, h.month, h.day]]).toEqual([c.gregorian, c.hijri]);
+            expect([c.hijri, iso(hijriToGregorian(...c.hijri))]).toEqual([c.hijri, c.gregorian]);
+        }
+    });
+
+    test('Ramadan start observance for Hijri years 1424-1495', () => {
+        const startsByYear = new Map<number, string[]>();
+        for (const [hijriYear, date] of Object.entries(DATA.ramadanStarts)) {
+            if (Number(hijriYear) < 1424 || Number(hijriYear) > 1495) continue;
+            const year = toEC(...parseIso(date)).year;
+            if (!startsByYear.has(year)) {
+                startsByYear.set(year, getIslamicObservances(year, null, { lang: 'english' })
+                    .filter((o) => o.key === 'ramadanStart')
+                    .map((o) => iso(o.gregorian)));
+            }
+            expect([hijriYear, startsByYear.get(year)!.includes(date)]).toEqual([hijriYear, true]);
         }
     });
 

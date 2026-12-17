@@ -5,7 +5,10 @@ import orthodoxMonthlydaysByDay from './nigs.json' with { type: 'json' };
 import { daysOfWeek, monthNames, HolidayTags, holidayInfo } from './constants.js';
 import { getWeekday, validateNumericInputs } from './utils.js';
 import { InvalidGridConfigError } from './errors/errorHandler.js';
-import type { Holiday, Lang, LocalizedText } from './types.js';
+import { toEC } from './conversions.js';
+import { gregorianToHijri, gregorianToOrdinal, hijriMonthName, ordinalToGregorian } from './hijri.js';
+import { getIslamicObservances } from './observances.js';
+import type { Holiday, Lang, LocalizedText, IslamicObservanceKind } from './types.js';
 
 /** A single Orthodox commemoration recurring on a given day-of-month, as stored in nigs.json. */
 interface OrthodoxDayEntry {
@@ -25,6 +28,28 @@ export interface MonthGridConfig {
     holidayFilter?: string | string[] | null;
     mode?: 'christian' | 'muslim' | 'public' | null;
     showAllSaints?: boolean;
+    /** Show the Hijri date on every day and list the Hijri months the grid spans. Defaults to true in 'muslim' mode. */
+    showHijri?: boolean;
+    /**
+     * Shift the Hijri calendar by -2..2 days to match local moon sighting (see hijri.ts).
+     * Also moves calculated (estimated) Islamic holidays. Defaults to 0.
+     */
+    hijriAdjustment?: number;
+}
+
+/** Hijri date of a grid day, with its localized month name. */
+export interface MonthGridHijriDate {
+    year: number;
+    month: number;
+    day: number;
+    monthName: string;
+}
+
+/** A Hijri month spanned by the grid. */
+export interface MonthGridHijriMonth {
+    year: number;
+    month: number;
+    monthName: string;
 }
 
 /** A holiday-like entry attached to a day cell; saint/Jummah entries are looser than a full `Holiday`. */
@@ -37,6 +62,9 @@ export interface DayHolidayEntry {
     ethiopian?: Holiday['ethiopian'];
     gregorian?: Holiday['gregorian'];
     movable?: boolean;
+    /** Set on Islamic observances (Muslim mode); see getIslamicObservances. */
+    kind?: IslamicObservanceKind;
+    hijri?: { year: number; month: number; day: number };
 }
 
 export interface MonthGridDay {
@@ -46,6 +74,8 @@ export interface MonthGridDay {
     weekdayName: string;
     isToday: boolean;
     holidays: DayHolidayEntry[];
+    /** Present when `showHijri` is on. */
+    hijri?: MonthGridHijriDate;
 }
 
 export interface MonthGridResult {
@@ -54,6 +84,8 @@ export interface MonthGridResult {
     year: number | string;
     month: number;
     monthName: string;
+    /** The Hijri months this Ethiopian month spans, in order. Present when `showHijri` is on. */
+    hijriMonths?: MonthGridHijriMonth[];
     up: () => MonthGridResult;
     down: () => MonthGridResult;
 }
@@ -67,6 +99,8 @@ export class MonthGrid {
     holidayFilter: string | string[] | null;
     mode: 'christian' | 'muslim' | 'public' | null;
     showAllSaints: boolean;
+    showHijri: boolean;
+    hijriAdjustment: number;
 
     constructor(config: MonthGridConfig = {}) {
         this._validateConfig(config);
@@ -79,6 +113,8 @@ export class MonthGrid {
         this.holidayFilter = config.holidayFilter ?? null;
         this.mode = config.mode ?? null;
         this.showAllSaints = config.showAllSaints ?? false;
+        this.showHijri = config.showHijri ?? this.mode === 'muslim';
+        this.hijriAdjustment = config.hijriAdjustment ?? 0;
     }
 
     _validateConfig(config: MonthGridConfig): void {
@@ -99,6 +135,12 @@ export class MonthGrid {
                 throw new InvalidGridConfigError(`Invalid weekdayLang: "${weekdayLang}". Must be one of [${Object.keys(daysOfWeek).join(', ')}].`);
             }
         }
+        const { hijriAdjustment } = config;
+        if (hijriAdjustment !== undefined) {
+            if (typeof hijriAdjustment !== 'number' || !Number.isInteger(hijriAdjustment) || hijriAdjustment < -2 || hijriAdjustment > 2) {
+                throw new InvalidGridConfigError(`Invalid hijriAdjustment: ${hijriAdjustment}. Must be an integer from -2 to 2.`);
+            }
+        }
     }
 
     static create(config: MonthGridConfig = {}): MonthGridResult {
@@ -115,7 +157,7 @@ export class MonthGrid {
         const monthName = this._getLocalizedMonthName();
         const yearLabel = this._getLocalizedYear();
 
-        return {
+        const result: MonthGridResult = {
             headers,
             days: paddedDays,
             year: yearLabel,
@@ -124,6 +166,19 @@ export class MonthGrid {
             up: () => this.up().generate(),
             down: () => this.down().generate()
         };
+        if (this.showHijri) {
+            // The Hijri months this Ethiopian month spans, e.g. Ramadan and Shawwal.
+            const hijriMonths: MonthGridHijriMonth[] = [];
+            for (const day of paddedDays) {
+                if (!day?.hijri) continue;
+                const last = hijriMonths[hijriMonths.length - 1];
+                if (!last || last.year !== day.hijri.year || last.month !== day.hijri.month) {
+                    hijriMonths.push({ year: day.hijri.year, month: day.hijri.month, monthName: day.hijri.monthName });
+                }
+            }
+            result.hijriMonths = hijriMonths;
+        }
+        return result;
     }
 
     _getRawDays() {
@@ -136,10 +191,41 @@ export class MonthGrid {
         if (this.mode === 'christian') filter = [HolidayTags.CHRISTIAN];
         if (this.mode === 'muslim') filter = [HolidayTags.MUSLIM];
         if (this.mode === 'public') filter = [HolidayTags.PUBLIC];
-        return getHolidaysInMonth(this.year, this.month, {
-            lang: this.weekdayLang,
-            filter
-        });
+        const options = { lang: this.weekdayLang, filter };
+        if (!this.hijriAdjustment) {
+            return getHolidaysInMonth(this.year, this.month, options);
+        }
+
+        // With a Hijri adjustment, calculated (estimated) Islamic holidays move by
+        // that many days, so they can cross into this month from the months either side.
+        const neighbours: [number, number][] = [
+            this.month > 1 ? [this.year, this.month - 1] : [this.year - 1, 13],
+            [this.year, this.month],
+            this.month < 13 ? [this.year, this.month + 1] : [this.year + 1, 1],
+        ];
+        const result: Holiday[] = [];
+        for (const [y, m] of neighbours) {
+            for (const h of getHolidaysInMonth(y, m, options)) {
+                let holiday = h;
+                if (h.tags.includes(HolidayTags.ESTIMATED) && h.gregorian) {
+                    const gregorian = ordinalToGregorian(gregorianToOrdinal(h.gregorian) - this.hijriAdjustment);
+                    holiday = { ...h, gregorian, ethiopian: toEC(gregorian.year, gregorian.month, gregorian.day) };
+                }
+                if (holiday.ethiopian.year === this.year && holiday.ethiopian.month === this.month) {
+                    result.push(holiday);
+                }
+            }
+        }
+        return result;
+    }
+
+    _getObservancesMap(): Record<number, DayHolidayEntry[]> {
+        if (this.mode !== 'muslim') return {};
+        const map: Record<number, DayHolidayEntry[]> = {};
+        for (const o of getIslamicObservances(this.year, this.month, { lang: this.weekdayLang, hijriAdjustment: this.hijriAdjustment })) {
+            (map[o.ethiopian.day] ||= []).push(o);
+        }
+        return map;
     }
 
     _getSaintsMap(): Record<number, DayHolidayEntry[]> {
@@ -171,6 +257,7 @@ export class MonthGrid {
         const today = Kenat.now().getEthiopian();
         const labels = (daysOfWeek as Record<string, string[]>)[this.weekdayLang] || daysOfWeek.amharic;
         const monthLabels = (monthNames as Record<string, string[]>)[this.weekdayLang] || monthNames.amharic;
+        const observancesMap = this._getObservancesMap();
         const holidayMap: Record<string, DayHolidayEntry[]> = {};
         holidaysList.forEach(h => {
             const key = `${h.ethiopian.year}-${h.ethiopian.month}-${h.ethiopian.day}`;
@@ -183,10 +270,14 @@ export class MonthGrid {
             const greg = day.gregorian;
             const weekday = getWeekday(eth);
             const key = `${eth.year}-${eth.month}-${eth.day}`;
-            let holidays: DayHolidayEntry[] = holidayMap[key] || [];
+            let holidays: DayHolidayEntry[] = [...(holidayMap[key] || [])];
 
             if (this.mode === 'christian') {
                 holidays = holidays.concat(saintsMap[eth.day] || []);
+            }
+
+            if (this.mode === 'muslim') {
+                holidays = holidays.concat(observancesMap[eth.day] || []);
             }
 
             if (this.mode === 'muslim' && weekday === 5) {
@@ -199,7 +290,7 @@ export class MonthGrid {
                 });
             }
 
-            return {
+            const entry: MonthGridDay = {
                 ethiopian: {
                     year: this.useGeez ? toGeez(eth.year) : eth.year,
                     month: this.useGeez ? monthLabels[eth.month - 1] : eth.month,
@@ -211,6 +302,11 @@ export class MonthGrid {
                 isToday: eth.year === today.year && eth.month === today.month && eth.day === today.day,
                 holidays
             };
+            if (this.showHijri) {
+                const h = gregorianToHijri(greg, this.hijriAdjustment);
+                entry.hijri = { ...h, monthName: hijriMonthName(h.month, this.weekdayLang) };
+            }
+            return entry;
         });
 
         const offset = ((mapped.length > 0 ? mapped[0].weekday : (new Date(this.year, this.month - 1, 1).getDay())) - this.weekStart + 7) % 7;

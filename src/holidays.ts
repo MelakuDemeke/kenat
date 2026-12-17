@@ -1,4 +1,5 @@
-import { toEC, toGC, hijriToGregorian, getHijriYear } from "./conversions.js";
+import { toEC, toGC } from "./conversions.js";
+import { gregorianToHijri, hijriToGregorian, hijriMonthLength, gregorianToOrdinal, ordinalToGregorian } from "./hijri.js";
 import {
     confirmedIslamicHolidays,
     holidayInfo,
@@ -21,7 +22,7 @@ interface FixedHoliday {
     years?: [number, number];
 }
 
-interface IslamicOccurrence {
+export interface IslamicOccurrence {
     gregorian: { year: number; month: number; day: number };
     ethiopian: EthiopianDate;
     /** True when the date is one Ethiopia actually observed (confirmedIslamicHolidays). */
@@ -94,15 +95,6 @@ const islamicHijriDates: Record<string, [number, number]> = {
     eidAdha: [12, 10],
 };
 
-// Same Islamic calendar as islamicFormatter, read in UTC so that UTC-midnight
-// dates map to the right Gregorian day in every time zone.
-const islamicUtcFormatter = new Intl.DateTimeFormat('en-TN-u-ca-islamic', {
-    day: 'numeric',
-    month: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-});
-
 function utcDate(year: number, month: number, day: number): Date {
     const date = new Date(0);
     date.setUTCFullYear(year, month - 1, day);
@@ -123,21 +115,16 @@ const confirmedIslamicDates: Record<string, Date[]> = Object.fromEntries(
 );
 
 /**
- * Calculated (Intl Islamic calendar) Gregorian dates of the Islamic holidays
+ * Calculated (Umm al-Qura, see hijri.ts) Gregorian dates of the Islamic holidays
  * between start and end (inclusive), grouped by holiday key.
  */
 function calculatedIslamicDates(start: Date, end: Date): Record<string, Date[]> {
     const found: Record<string, Date[]> = { moulid: [], eidFitr: [], eidAdha: [] };
     for (let t = start.getTime(); t <= end.getTime(); t += ONE_DAY_MS) {
         const date = new Date(t);
-        let hMonth = 0;
-        let hDay = 0;
-        for (const { type, value } of islamicUtcFormatter.formatToParts(date)) {
-            if (type === 'month') hMonth = parseInt(value, 10);
-            else if (type === 'day') hDay = parseInt(value, 10);
-        }
+        const h = gregorianToHijri(toGregorianParts(date));
         for (const [key, [month, day]] of Object.entries(islamicHijriDates)) {
-            if (hMonth === month && hDay === day) found[key].push(date);
+            if (h.month === month && h.day === day) found[key].push(date);
         }
     }
     return found;
@@ -148,7 +135,7 @@ const islamicOccurrencesCache = new Map<number, Record<string, IslamicOccurrence
 /**
  * Finds every occurrence of each Islamic holiday in an Ethiopian year.
  *
- * Dates come from the Intl Islamic calendar. When Ethiopia's observed date for
+ * Dates come from the Umm al-Qura calendar (hijri.ts). When Ethiopia's observed date for
  * an occurrence is known (confirmedIslamicHolidays, within 3 days of the
  * calculated one), it replaces the calculated date; otherwise the occurrence
  * is unconfirmed and its holiday gets the "estimated" tag.
@@ -184,7 +171,8 @@ function islamicOccurrencesForYear(ethiopianYear: number): Record<string, Islami
     return result;
 }
 
-function findAllIslamicOccurrences(ethiopianYear: number, holidayKey: string): IslamicOccurrence[] {
+/** @internal Every occurrence of an Islamic holiday (moulid, eidFitr, eidAdha) in an Ethiopian year. */
+export function findAllIslamicOccurrences(ethiopianYear: number, holidayKey: string): IslamicOccurrence[] {
     // Copies, so callers can't change the cached values.
     return (islamicOccurrencesForYear(ethiopianYear)[holidayKey] || []).map((o) => ({
         gregorian: { ...o.gregorian },
@@ -209,68 +197,28 @@ function islamicHoliday(key: string, data: IslamicOccurrence, lang: Lang): Holid
 }
 
 /**
- * Finds the start and end dates of a specific Hijri month that falls within an Ethiopian year.
+ * Finds the start and end dates of a specific Hijri month (Umm al-Qura) that
+ * overlaps an Ethiopian year. Used to compute the Ramadan fasting range.
  * @param {number} ethiopianYear - The Ethiopian year.
  * @param {number} hijriMonth - The Hijri month to find (e.g., 9 for Ramadan).
- * @returns {Array<{start: Kenat, end: Kenat}>} An array of start/end date ranges.
+ * @param {number} [adjustment=0] - Hijri day adjustment, -2..2 (see hijri.ts).
+ * @returns {Array<{start: EthiopianDate, end: EthiopianDate}>} Start/end ranges, in date order.
  */
-export function findHijriMonthRanges(ethiopianYear: number, hijriMonth: number): { start: EthiopianDate; end: EthiopianDate }[] {
-    const startGregorianYear = toGC(ethiopianYear, 1, 1).year;
-    const endGregorianYear = toGC(ethiopianYear, 13, 5).year;
+export function findHijriMonthRanges(ethiopianYear: number, hijriMonth: number, adjustment: number = 0): { start: EthiopianDate; end: EthiopianDate }[] {
+    const startOrdinal = gregorianToOrdinal(toGC(ethiopianYear, 1, 1));
+    const endOrdinal = gregorianToOrdinal(toGC(ethiopianYear + 1, 1, 1)) - 1;
+    const firstYear = gregorianToHijri(ordinalToGregorian(startOrdinal), adjustment).year;
     const ranges: { start: EthiopianDate; end: EthiopianDate }[] = [];
 
-    const findRangeInGregorianYear = (gYear: number) => {
-        const hijriYearAtStart = getHijriYear(new Date(gYear, 0, 1))!;
-        const hijriYearsToCheck = [
-            hijriYearAtStart - 1,
-            hijriYearAtStart,
-            hijriYearAtStart + 1,
-        ];
-
-        for (const hYear of hijriYearsToCheck) {
-            const startDateGregorian = hijriToGregorian(hYear, hijriMonth, 1, gYear);
-            if (!startDateGregorian) continue;
-
-            const nextMonth = hijriMonth === 12 ? 1 : hijriMonth + 1;
-            const nextYear = hijriMonth === 12 ? hYear + 1 : hYear;
-            let endDateGregorian: Date;
-
-            const endDateCandidate =
-                hijriToGregorian(nextYear, nextMonth, 1, gYear) ||
-                hijriToGregorian(nextYear, nextMonth, 1, gYear + 1);
-            if (endDateCandidate) {
-                endDateGregorian = new Date(endDateCandidate.getTime() - 86400000);
-            } else {
-                continue;
-            }
-
-            const startEC = toEC(
-                startDateGregorian.getFullYear(),
-                startDateGregorian.getMonth() + 1,
-                startDateGregorian.getDate()
-            );
-            const endEC = toEC(
-                endDateGregorian.getFullYear(),
-                endDateGregorian.getMonth() + 1,
-                endDateGregorian.getDate()
-            );
-
-            if (startEC.year === ethiopianYear || endEC.year === ethiopianYear) {
-                ranges.push({
-                    start: startEC,
-                    end: endEC,
-                });
-            }
-        }
-    };
-
-    findRangeInGregorianYear(startGregorianYear);
-    if (startGregorianYear !== endGregorianYear) {
-        findRangeInGregorianYear(endGregorianYear);
+    for (const hYear of [firstYear - 1, firstYear, firstYear + 1]) {
+        const start = gregorianToOrdinal(hijriToGregorian(hYear, hijriMonth, 1, adjustment));
+        const end = start + hijriMonthLength(hYear, hijriMonth) - 1;
+        if (end < startOrdinal || start > endOrdinal) continue;
+        const s = ordinalToGregorian(start);
+        const e = ordinalToGregorian(end);
+        ranges.push({ start: toEC(s.year, s.month, s.day), end: toEC(e.year, e.month, e.day) });
     }
-
-    const uniqueRanges = Array.from(new Map(ranges.map(item => [`${item.start.year}/${item.start.month}/${item.start.day}`, item])).values());
-    return uniqueRanges;
+    return ranges;
 }
 
 const getAllMoulidDates = (year: number) => findAllIslamicOccurrences(year, "moulid");

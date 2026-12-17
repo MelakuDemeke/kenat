@@ -1,4 +1,5 @@
-import { InvalidEthiopianDateError, InvalidGregorianDateError } from './errors/errorHandler.js'
+import { InvalidEthiopianDateError, InvalidGregorianDateError, KenatError } from './errors/errorHandler.js'
+import { gregorianToHijri, hijriToGregorian as ummAlQuraToGregorian } from './hijri.js';
 import { getGregorianDateOfEthiopianNewYear, validateNumericInputs } from './utils.js';
 import { isEthiopianLeapYear } from './utils.js';
 import type { EthiopianDate, GregorianDate } from './types.js';
@@ -131,6 +132,11 @@ export function fromDateToEC(dateObj: Date): EthiopianDate {
 
 // muslim conversions
 
+/**
+ * Intl formatter for the runtime's ICU `islamic` calendar. Kept for backward
+ * compatibility only: Kenat's Hijri dates and Islamic holidays come from the
+ * Umm al-Qura table in `hijri.ts`, which gives the same answer on every runtime.
+ */
 export const islamicFormatter = new Intl.DateTimeFormat('en-TN-u-ca-islamic', {
   day: 'numeric',
   month: 'numeric',
@@ -138,58 +144,32 @@ export const islamicFormatter = new Intl.DateTimeFormat('en-TN-u-ca-islamic', {
 });
 
 /**
- * Get Hijri year from a Gregorian date
- * @param {Date} date
+ * Get the Hijri (Umm al-Qura) year of a Gregorian date.
+ * @param {Date} date - Uses the date's local calendar day.
  * @returns {number} hijri year
  */
 export function getHijriYear(date: Date): number | null {
-  const parts = islamicFormatter.formatToParts(date);
-  let hYear: number | null = null;
-  parts.forEach(({ type, value }) => {
-    if (type === 'year') hYear = parseInt(value, 10);
-  });
-  return hYear;
+  return gregorianToHijri(date).year;
 }
 
-const hijriToGregorianCache = new Map<string, Date | null>();
-
 /**
- * Converts a Hijri date to the corresponding Gregorian date within a given Gregorian year.
+ * Gregorian date of a Hijri (Umm al-Qura) date, if it falls in the given Gregorian year.
+ * Kept for backward compatibility; see `hijriToGregorian` in hijri.ts (exported from the
+ * package entry point) for the full API.
  *
  * @param {number} hYear - Hijri year (e.g., 1445)
  * @param {number} hMonth - Hijri month (1–12)
  * @param {number} hDay - Hijri day (1–30)
- * @param {number} gregorianYear - Target Gregorian year to restrict the search range
- * @returns {Date|null} Gregorian Date object or null if not found
+ * @param {number} gregorianYear - Target Gregorian year to restrict the result to
+ * @returns {Date|null} Gregorian Date object (local midnight) or null if not found
  */
 export function hijriToGregorian(hYear: number, hMonth: number, hDay: number, gregorianYear: number): Date | null {
-  const cacheKey = `${hYear}-${hMonth}-${hDay}-${gregorianYear}`;
-  if (hijriToGregorianCache.has(cacheKey)) {
-    return hijriToGregorianCache.get(cacheKey) ?? null;
+  let g: GregorianDate;
+  try {
+    g = ummAlQuraToGregorian(hYear, hMonth, hDay);
+  } catch (e) {
+    if (e instanceof KenatError) return null;
+    throw e;
   }
-
-  const baseDate = new Date(gregorianYear - 1, 0, 1);
-  for (let offset = 0; offset <= 730; offset++) {
-    const testDate = new Date(baseDate);
-    testDate.setDate(testDate.getDate() + offset);
-
-    const parts = islamicFormatter.formatToParts(testDate);
-    const hijriParts: Record<string, number> = {};
-    parts.forEach(({ type, value }) => {
-      if (type !== 'literal') hijriParts[type] = parseInt(value, 10);
-    });
-
-    if (
-      hijriParts.year === hYear &&
-      hijriParts.month === hMonth &&
-      hijriParts.day === hDay &&
-      testDate.getFullYear() === gregorianYear
-    ) {
-      hijriToGregorianCache.set(cacheKey, testDate);
-      return testDate;
-    }
-  }
-
-  hijriToGregorianCache.set(cacheKey, null);
-  return null;
+  return g.year === gregorianYear ? new Date(g.year, g.month - 1, g.day) : null;
 }

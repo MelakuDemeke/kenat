@@ -99,13 +99,13 @@ describe('getFastingInfo', () => {
         expect(info.period!.start).toEqual({ year: 2016, month: 7, day: 2 });
     });
 
-    test('returns info for Filseta (fixed Nehase 1-14)', () => {
+    test('returns info for Filseta (fixed Nehase 1-15)', () => {
         const info = getFastingInfo(FastingKeys.FILSETA, year, { lang: 'amharic' })!;
         expect(info).toBeTruthy();
         expect(info.key).toBe(FastingKeys.FILSETA);
         expect(info.name).toBe('ፍልሰታ');
         expect(info.period!.start).toEqual({ year: 2016, month: 12, day: 1 });
-        expect(info.period!.end).toEqual({ year: 2016, month: 12, day: 14 });
+        expect(info.period!.end).toEqual({ year: 2016, month: 12, day: 15 });
     });
 });
 
