@@ -43,27 +43,24 @@ export function toGC(ethYear: number, ethMonth: number, ethDay: number): Gregori
  * @param {number} gDay - The Gregorian day of the month (1-31).
  * @returns {{ year: number, month: number, day: number }} The corresponding Ethiopian calendar date.
  * @throws {InvalidInputTypeError} If any input is not a number.
- * @throws {InvalidGregorianDateError} If the input date is invalid or out of supported range.
+ * @throws {InvalidGregorianDateError} If the input date is invalid or falls before the Ethiopian era (year 1).
  */
 export function toEC(gYear: number, gMonth: number, gDay: number): EthiopianDate {
   // 1. Validate input types first
   validateNumericInputs('toEC', { gYear, gMonth, gDay });
 
-  // 2. Validate date range and validity
-  const isValidDate = (y: number, m: number, d: number): boolean => {
-    const date = new Date(Date.UTC(y, m - 1, d))
-    return (
-      date.getUTCFullYear() === y &&
-      date.getUTCMonth() === m - 1 &&
-      date.getUTCDate() === d
-    )
-  }
+  // 2. Validate the date. Any valid Gregorian date from the start of the
+  //    Ethiopian era (Meskerem 1, year 1) onward works: the Ethiopian calendar
+  //    repeats every four years, so there is no 1900-2100 limit.
+  //    setUTCFullYear (unlike Date.UTC) does not map years 0-99 to 1900-1999.
+  const inputDate = new Date(0)
+  inputDate.setUTCFullYear(gYear, gMonth - 1, gDay)
+  const isValidDate =
+    inputDate.getUTCFullYear() === gYear &&
+    inputDate.getUTCMonth() === gMonth - 1 &&
+    inputDate.getUTCDate() === gDay
 
-  const inputDate = new Date(Date.UTC(gYear, gMonth - 1, gDay))
-  const minDate = new Date(Date.UTC(1900, 0, 1))
-  const maxDate = new Date(Date.UTC(2100, 11, 31))
-
-  if (!isValidDate(gYear, gMonth, gDay) || inputDate < minDate || inputDate > maxDate) {
+  if (!isValidDate || inputDate.getTime() < ethiopianEraStart().getTime()) {
     throw new InvalidGregorianDateError(gYear, gMonth, gDay)
   }
 
@@ -91,6 +88,18 @@ export function toEC(gYear: number, gMonth: number, gDay: number): EthiopianDate
   const day = remainingDays + 1
 
   return { year: ethYear, month, day }
+}
+
+let eraStart: Date | null = null
+
+/** Gregorian date (UTC) of Meskerem 1, year 1: the first day toEC accepts. */
+function ethiopianEraStart(): Date {
+  if (!eraStart) {
+    const { year, month, day } = toGC(1, 1, 1)
+    eraStart = new Date(0)
+    eraStart.setUTCFullYear(year, month - 1, day)
+  }
+  return eraStart
 }
 
 /**

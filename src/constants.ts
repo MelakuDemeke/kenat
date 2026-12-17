@@ -69,6 +69,9 @@ export const HolidayTags = {
   CULTURAL: "cultural",
   // Commemorated nationally but not a day off (Proclamation No. 1334/2024).
   MEMORIAL: "memorial",
+  // A calculated date (from the Islamic calendar) that has not been confirmed
+  // against the date Ethiopia actually observed; it may be off by a day.
+  ESTIMATED: "estimated",
   OTHER: "other",
 } as const;
 
@@ -156,6 +159,14 @@ export const holidayInfo: Record<string, { name: LocalizedText; description: Loc
     description: {
       amharic: "ዓለም አቀፍ የሠራተኞችና የሥራ መብቶች ቀን ነው።",
       english: "A global celebration of workers and labor rights.",
+    },
+  },
+  dergDownfall: {
+    name: { amharic: "ደርግ የወደቀበት ቀን", english: "Downfall of the Derg" },
+    description: {
+      amharic: "የደርግ መንግሥት ግንቦት 20 ቀን 1983 ዓ.ም. መውደቁን ያስታውሳል።",
+      english:
+        "Marks the fall of the Derg regime on May 28, 1991. A public holiday until Proclamation No. 1334/2024.",
     },
   },
   patriots: {
@@ -354,6 +365,7 @@ export const FastingKeys = {
   FILSETA: 'FILSETA',
   RAMADAN: 'RAMADAN',
   TSOME_DIHENET: 'TSOME_DIHENET',
+  GAHAD: 'GAHAD',
 } as const;
 
 // Fasting metadata similar to holidayInfo, with i18n-friendly names and descriptions
@@ -385,8 +397,8 @@ export const fastingInfo: Record<string, { name: LocalizedText; description: Loc
   TSOME_NEBIYAT: {
     name: { amharic: "የገና-ፆም (ጾመ ነቢያት)", english: "Fast of the Prophets (Tsome Nebiyat)" },
     description: {
-      amharic: "ከህዳር 15 እስከ ታሕሳስ 28 ድረስ የሚጠብቅ የቋሚ ጾም ነው።",
-      english: "A fixed fast observed from Hidar 15 to Tahsas 28.",
+      amharic: "ከህዳር 15 እስከ ገና ዋዜማ (ታሕሳስ 28) ድረስ የሚጠበቅ የቋሚ ጾም ነው።",
+      english: "A fixed fast observed from Hidar 15 to the eve of Genna (Tahsas 28, or Tahsas 27 in the year after a leap year).",
     },
     tags: [HolidayTags.RELIGIOUS, HolidayTags.CHRISTIAN],
   },
@@ -414,4 +426,34 @@ export const fastingInfo: Record<string, { name: LocalizedText; description: Loc
     },
     tags: [HolidayTags.RELIGIOUS, HolidayTags.CHRISTIAN],
   },
+  GAHAD: {
+    name: { amharic: "ገሀድ", english: "Gahad (Eve of Timket)" },
+    description: {
+      amharic: "ጥምቀት ረቡዕ ወይም ዓርብ ሲውል የሳምንቱ ጾም ወደ ዋዜማው (ጥር 10) ይዛወራል።",
+      english: "When Timket falls on a Wednesday or Friday, the weekly fast moves to its eve (Tir 10).",
+    },
+    tags: [HolidayTags.RELIGIOUS, HolidayTags.CHRISTIAN],
+  },
 };
+
+/**
+ * Islamic holiday dates Ethiopia actually observed (Gregorian, YYYY-MM-DD).
+ * They replace the calculated Islamic-calendar date, which can be a day off
+ * because the real date depends on moon sighting. Source: python-holidays'
+ * confirmed Ethiopian dates (2018-2025), cross-checked with published
+ * Ethiopian holiday lists.
+ */
+export const confirmedIslamicHolidays: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  eidFitr: [
+    '2018-06-15', '2019-06-04', '2020-05-24', '2021-05-13',
+    '2022-05-02', '2023-04-21', '2024-04-10', '2025-03-30',
+  ],
+  eidAdha: [
+    '2018-08-22', '2019-08-11', '2020-07-31', '2021-07-20',
+    '2022-07-09', '2023-06-28', '2024-06-16', '2025-06-06',
+  ],
+  moulid: [
+    '2018-11-21', '2019-11-10', '2020-10-29', '2021-10-18',
+    '2022-10-08', '2023-09-27', '2024-09-15', '2025-09-05',
+  ],
+});

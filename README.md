@@ -209,6 +209,24 @@ const religiousHolidays = getHolidaysForYear(2017, {
 
 `public` returns the 12 days off set by Proclamation No. 1334/2024. Martyrs' Day and Nations, Nationalities and Peoples' Day are tagged `memorial` (commemorated, not a day off).
 
+### Islamic Holidays
+
+Eid al-Fitr, Eid al-Adha and Moulid use the dates Ethiopia actually observed for
+2018-2025 (Gregorian; see `confirmedIslamicHolidays`). Other years are calculated
+with the Islamic calendar and tagged `HolidayTags.ESTIMATED`, because the real
+date depends on moon sighting and can differ by a day.
+
+```js
+getHoliday('eidFitr', 2016).gregorian; // → { year: 2024, month: 4, day: 10 } (observed)
+getHoliday('eidAdha', 2022).tags;      // → ['public', 'religious', 'muslim', 'estimated']
+```
+
+### Holidays That Changed Over Time
+
+Downfall of the Derg (Ginbot 20, May 28) was a public holiday from 1992 until
+Proclamation No. 1334/2024, so `getHoliday('dergDownfall', year)` returns it
+only for Ethiopian years 1984-2016 (and `null` for other years).
+
 ### Check if a Specific Date is a Holiday
 
 ```js
@@ -228,7 +246,7 @@ console.log(bahireHasab.evangelist);
 // → { name: 'ማቴዎስ', remainder: 1 }
 
 console.log(bahireHasab.movableFeasts.fasika.ethiopian);
-// → { year: 2017, month: 8, day: 21 }
+// → { year: 2017, month: 8, day: 12 }
 ```
 
 ```js
@@ -350,16 +368,31 @@ new Kenat().printThisMonth();
 ### Fasting Periods
 
 ```js
-import { getFastingPeriod, getFastingInfo } from 'kenat';
+import { getFastingPeriod, getFastingInfo, getFastingDays, FastingKeys } from 'kenat';
 
-// Get Lent fasting period
-const lent = getFastingPeriod('ABIY_TSOME', 2017);
+// Get Lent fasting period (55 days, through the Saturday before Fasika)
+const lent = getFastingPeriod(FastingKeys.ABIY_TSOME, 2017);
 console.log(lent);
-// → { start: { year: 2017, month: 7, day: 16 }, end: { year: 2017, month: 8, day: 12 } }
+// → { start: { year: 2017, month: 6, day: 17 }, end: { year: 2017, month: 8, day: 11 } }
 
 // Get fasting information
-const fastingInfo = getFastingInfo('NINEVEH', 2017);
+const fastingInfo = getFastingInfo(FastingKeys.NINEVEH, 2017);
+
+// Days of a fast that fall in a given month (Nineveh 2017 is Yekatit 3-5)
+getFastingDays(FastingKeys.NINEVEH, 2017, 6); // → [3, 4, 5]
+
+// Weekly Wednesday/Friday fast. Not kept in the 50 days after Fasika, or on
+// Genna and Timket when they fall on a Wednesday or Friday.
+getFastingDays(FastingKeys.TSOME_DIHENET, 2017, 5);
+
+// Gahad: when Timket falls on a Wednesday or Friday, its eve (Tir 10) is a fast.
+getFastingPeriod(FastingKeys.GAHAD, 2021);
+// → { start: { year: 2021, month: 5, day: 10 }, end: { year: 2021, month: 5, day: 10 } }
+getFastingPeriod(FastingKeys.GAHAD, 2017); // → null (Timket 2017 is a Sunday)
 ```
+
+Ramadan (`FastingKeys.RAMADAN`) ends the day before the observed Eid al-Fitr when
+that date is known (see Islamic Holidays above).
 
 ### Holiday Distance Helpers
 
@@ -503,7 +536,7 @@ new Kenat(new Date())         // Gregorian Date object
 ### Utility Functions
 
 #### Date Conversion
-- `toEC(year, month, day)` - Gregorian to Ethiopian
+- `toEC(year, month, day)` - Gregorian to Ethiopian (any date from the start of the Ethiopian era onward; no longer limited to 1900-2100)
 - `toGC(year, month, day)` - Ethiopian to Gregorian
 - `toGeez(number)` - Convert to Geez numerals
 - `toArabic(geezString)` - Convert from Geez numerals
@@ -518,7 +551,7 @@ new Kenat(new Date())         // Gregorian Date object
 #### Fasting & Religious Calendar
 - `getFastingPeriod(fastKey, year)` - Get fasting period dates
 - `getFastingInfo(fastKey, year)` - Get fasting information
-- `getFastingDays(fastKey, year)` - Get the list of individual fasting days
+- `getFastingDays(fastKey, year, month)` - Get the fasting days of a fast that fall in a month
 - `getBahireHasab(year)` - Get Bahire Hasab calculations
 
 #### Calendar Generation
@@ -535,7 +568,8 @@ new Kenat(new Date())         // Gregorian Date object
 - `HolidayTags` - Holiday category tags
 - `HolidayNames` - Holiday name constants
 - `monthNames` - Month name arrays in multiple languages (includes an English `gregorian` set)
-- `FastingKeys` - Fasting period keys
+- `FastingKeys` - Fasting period keys (including `GAHAD`)
+- `confirmedIslamicHolidays` - Gregorian dates Ethiopia observed for Eid al-Fitr, Eid al-Adha and Moulid (2018-2025)
 
 For detailed method signatures and advanced usage, refer to the [full documentation](https://kenat.et/doc).
 
