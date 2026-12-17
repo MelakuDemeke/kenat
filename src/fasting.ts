@@ -17,9 +17,10 @@ export function getFastingPeriod(fastKey: string, ethiopianYear: number): DateRa
     switch (fastKey) {
         case FastingKeys.ABIY_TSOME: {
             const start = bh.movableFeasts.abiyTsome?.ethiopian;
-            const end = bh.movableFeasts.siklet?.ethiopian;
-            if (start && end) {
-                return { start, end };
+            const fasika = bh.movableFeasts.fasika?.ethiopian;
+            if (start && fasika) {
+                // The 55-day Lent runs through the Saturday before Fasika.
+                return { start, end: addDays(fasika, -1) };
             }
             return null;
         }

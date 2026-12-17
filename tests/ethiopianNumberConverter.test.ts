@@ -60,6 +60,20 @@ describe('toArabic (reverse of toGeez)', () => {
         expect(toArabic('፱፼፺፱፻፺፱')).toBe(99999);
     });
 
+    test('treats ፼ as a multiplier for numbers of 10^8 and above', () => {
+        expect(toArabic('፼፼')).toBe(100000000);
+        expect(toArabic(toGeez(123456789))).toBe(123456789);
+        expect(toArabic(toGeez(10 ** 12))).toBe(10 ** 12);
+    });
+
+    test('round-trips toGeez for 1..20000 and large values', () => {
+        const values = Array.from({ length: 20000 }, (_, i) => i + 1)
+            .concat([99999, 100000, 1000000, 99999999, 100000000, 100000001, 987654321]);
+        for (const n of values) {
+            expect(toArabic(toGeez(n))).toBe(n);
+        }
+    });
+
     test('throws error for invalid geez input', () => {
         expect(() => toArabic('xyz')).toThrow(GeezConverterError);
         expect(toArabic('')).toBe(0);

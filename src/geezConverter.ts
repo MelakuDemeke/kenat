@@ -99,32 +99,38 @@ export function toArabic(geezStr: string): number {
     reverseMap[symbols.hundred] = 100;
     reverseMap[symbols.tenThousand] = 10000;
 
-    let total = 0;
-    let currentNumber = 0;
-
     for (const char of geezStr) {
-        const value = reverseMap[char];
-
-        if (value === undefined) {
+        if (reverseMap[char] === undefined) {
             throw new GeezConverterError(`Unknown Ge'ez numeral: ${char}`);
-        }
-
-        if (value === 100 || value === 10000) {
-            // If currentNumber is 0, it implies a standalone ፻ or ፼, so treat it as 1 * multiplier.
-            currentNumber = (currentNumber || 1) * value;
-
-            // ፼ acts as a separator for large numbers. Add the completed segment to the total.
-            if (value === 10000) {
-                total += currentNumber;
-                currentNumber = 0;
-            }
-        } else {
-            // Add simple digit values (1-99)
-            currentNumber += value;
         }
     }
 
-    // Add any remaining part (for numbers that don't end in ፼)
-    total += currentNumber; 
-    return total;
+    // Parses a segment without ፼ (a value below 10000).
+    const parseBelowTenThousand = (segment: string): number => {
+        let currentNumber = 0;
+        for (const char of segment) {
+            const value = reverseMap[char];
+            if (value === 100) {
+                // A standalone ፻ means one hundred.
+                currentNumber = (currentNumber || 1) * value;
+            } else {
+                currentNumber += value;
+            }
+        }
+        return currentNumber;
+    };
+
+    // ፼ multiplies everything before it by 10000, so ፼፼ is 10^8. Split at the
+    // last ፼: the part after it is below 10000; the part before it (empty means 1)
+    // is parsed the same way and multiplied.
+    const parse = (segment: string): number => {
+        const split = segment.lastIndexOf(symbols.tenThousand);
+        if (split === -1) {
+            return parseBelowTenThousand(segment);
+        }
+        const head = segment.slice(0, split);
+        return (head ? parse(head) : 1) * 10000 + parseBelowTenThousand(segment.slice(split + 1));
+    };
+
+    return parse(geezStr);
 }

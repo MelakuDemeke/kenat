@@ -1,7 +1,7 @@
 import { getFastingPeriod, getFastingInfo, getFastingDays } from '../src/fasting.js';
 import { FastingKeys } from '../src/constants.js';
 import { getBahireHasab } from '../src/bahireHasab.js';
-import { addDays } from '../src/dayArithmetic.js';
+import { addDays, diffInDays } from '../src/dayArithmetic.js';
 import { getWeekday, getEthiopianDaysInMonth } from '../src/utils.js';
 
 // Mock dependencies if they are not available in the test environment
@@ -14,9 +14,10 @@ describe('getFastingPeriod', () => {
 
         test('should return the correct start and end dates for The Great Lent (Abiy Tsome)', () => {
             const period = getFastingPeriod(FastingKeys.ABIY_TSOME, year)!;
-            // VERIFIED: In 2016, Abiy Tsome starts on Megabit 2 and ends on Siklet (Miazia 25)
+            // In 2016, Abiy Tsome starts on Megabit 2 (Monday) and ends on Miazia 26,
+            // the Saturday before Fasika (55 days).
             expect(period.start).toEqual({ year: 2016, month: 7, day: 2 });
-            expect(period.end).toEqual({ year: 2016, month: 8, day: 25 });
+            expect(period.end).toEqual({ year: 2016, month: 8, day: 26 });
         });
 
         test('should return the correct start and end dates for Fast of the Apostles (Tsome Hawaryat)', () => {
@@ -79,7 +80,7 @@ describe('getFastingInfo', () => {
 
         const infoEn = getFastingInfo(FastingKeys.ABIY_TSOME, year, { lang: 'english' })!;
         expect(infoEn.name).toMatch(/Great Lent/i);
-        expect(infoEn.period!.end).toEqual({ year: 2016, month: 8, day: 25 });
+        expect(infoEn.period!.end).toEqual({ year: 2016, month: 8, day: 26 });
     });
 
     test('returns info for Nineveh with 3-day period', () => {
@@ -167,4 +168,17 @@ describe('Orthodox Weekly Fasting (Tsome Dihnet)', () => {
         }
         expect(found).toBe(true);
     });
+});
+
+describe('Abiy Tsome length', () => {
+    test.each([1893, 1950, 2000, 2016, 2017, 2018, 2050, 2091])(
+        'is 55 days and ends the day before Fasika in %i',
+        (year) => {
+            const period = getFastingPeriod(FastingKeys.ABIY_TSOME, year)!;
+            const fasika = getBahireHasab(year).movableFeasts.fasika.ethiopian;
+            expect(diffInDays(period.end, period.start) + 1).toBe(55);
+            expect(addDays(period.end, 1)).toEqual(fasika);
+            expect(getWeekday(period.end)).toBe(6); // Saturday
+        },
+    );
 });
