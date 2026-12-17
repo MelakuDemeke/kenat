@@ -106,9 +106,44 @@ describe('Gregorian to Ethiopian conversion', () => {
         expect(result).toEqual({ year: 1992, month: 4, day: 22 });
     });
 
-    test('Gregorian to Ethiopian: Out of range year throws error', () => {
-        expect(() => toEC(1800, 1, 1)).toThrow(InvalidGregorianDateError);
-        expect(() => toEC(2200, 1, 1)).toThrow(InvalidGregorianDateError);
+    test('Gregorian to Ethiopian: years outside 1900-2100 are supported', () => {
+        // Battle of Adwa: 1 March 1896 = Yekatit 23, 1888.
+        expect(toEC(1896, 3, 1)).toEqual({ year: 1888, month: 6, day: 23 });
+        expect(toEC(1800, 1, 1)).toEqual({ year: 1792, month: 4, day: 24 });
+        expect(toGC(1792, 4, 24)).toEqual({ year: 1800, month: 1, day: 1 });
+        expect(toEC(2200, 1, 1).year).toBe(2192);
+    });
+
+    test('Gregorian to Ethiopian: invalid or pre-era dates throw error', () => {
+        expect(() => toEC(2024, 2, 30)).toThrow(InvalidGregorianDateError);
+        expect(() => toEC(1, 1, 1)).toThrow(InvalidGregorianDateError);
+        // The day before Meskerem 1, year 1 is rejected; that day itself is accepted.
+        const eraStart = toGC(1, 1, 1);
+        expect(toEC(eraStart.year, eraStart.month, eraStart.day)).toEqual({ year: 1, month: 1, day: 1 });
+        expect(() => toEC(eraStart.year, eraStart.month, eraStart.day - 1)).toThrow(InvalidGregorianDateError);
+    });
+
+    test('Gregorian to Ethiopian matches the JDN formula far from 1900-2100', () => {
+        // JDN(eth y,m,d) = 1724220 + 365*(y-1) + floor(y/4) + 30*(m-1) + d
+        // JDN(greg) = proleptic Gregorian day number + 1721425 (2000-01-01 is JDN 2451545).
+        const ethToJdn = (y: number, m: number, d: number) =>
+            1724220 + 365 * (y - 1) + Math.floor(y / 4) + 30 * (m - 1) + d;
+        const gregToJdn = (date: Date) => Math.floor(date.getTime() / 86400000) + 2440588;
+        const greg2000 = new Date(0);
+        greg2000.setUTCFullYear(2000, 0, 1);
+        expect(gregToJdn(greg2000)).toBe(2451545);
+
+        for (const startYear of [1000, 1800, 2500]) {
+            const start = new Date(0);
+            start.setUTCFullYear(startYear, 0, 1);
+            for (let i = 0; i < 400; i++) {
+                const date = new Date(start.getTime() + i * 86400000);
+                const g = { y: date.getUTCFullYear(), m: date.getUTCMonth() + 1, d: date.getUTCDate() };
+                const eth = toEC(g.y, g.m, g.d);
+                expect(ethToJdn(eth.year, eth.month, eth.day)).toBe(gregToJdn(date));
+                expect(toGC(eth.year, eth.month, eth.day)).toEqual({ year: g.y, month: g.m, day: g.d });
+            }
+        }
     });
 
     test('Gregorian to Ethiopian: September 12, 1971 (base date) -> 1964-1-1', () => {

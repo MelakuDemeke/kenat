@@ -1,4 +1,4 @@
-import { getHolidaysInMonth, getHoliday } from '../src/holidays.js';
+import { getHolidaysInMonth, getHoliday, getHolidaysForYear } from '../src/holidays.js';
 import { getMovableHoliday } from '../src/bahireHasab.js';
 import { toGC } from '../src/conversions.js';
 import { InvalidInputTypeError } from '../src/errors/errorHandler.js';
@@ -99,17 +99,20 @@ describe('Holiday Calculation', () => {
 
     describe('Movable Muslim Holidays', () => {
         test('should return correct date for Moulid in 2016', () => {
-            // Moulid in 2016 E.C. is on Meskerem 17
+            // Moulid in 2016 E.C. was observed on Meskerem 16 (27 September 2023).
             const holiday = getHoliday('moulid', 2016)!;
             expect(holiday).toBeDefined();
             expect(holiday.ethiopian).toEqual({ year: 2016, month: 1, day: 16 });
+            expect(holiday.tags).not.toContain('estimated');
         });
 
         test('should return correct date for Eid al-Fitr in 2016', () => {
-            // Eid al-Fitr in 2016 E.C. is on Miazia 2
+            // Eid al-Fitr in 2016 E.C. was observed on Miazia 2 (10 April 2024),
+            // a day after the calculated date.
             const holiday = getHoliday('eidFitr', 2016)!;
             expect(holiday).toBeDefined();
-            expect(holiday.ethiopian).toEqual({ year: 2016, month: 8, day: 1 });
+            expect(holiday.ethiopian).toEqual({ year: 2016, month: 8, day: 2 });
+            expect(holiday.tags).not.toContain('estimated');
         });
 
         test('should return correct date for Eid al-Adha in 2016', () => {
@@ -120,4 +123,17 @@ describe('Holiday Calculation', () => {
         });
     });
 
+});
+
+describe('public holiday tags', () => {
+    // Proclamation No. 1334/2024: 12 public holidays (days off); Martyrs' Day and Nations, Nationalities and Peoples' Day are memorial days only.
+    test('the public filter returns exactly the 12 legal days off', () => {
+        const keys = getHolidaysForYear(2018, { filter: 'public' }).map((h) => h.key).sort();
+        expect(keys).toEqual(['enkutatash', 'meskel', 'gena', 'timket', 'adwa', 'labour', 'patriots', 'siklet', 'fasika', 'eidFitr', 'eidAdha', 'moulid'].sort());
+    });
+
+    test('memorial days are not public', () => {
+        const keys = getHolidaysForYear(2018, { filter: 'memorial' }).map((h) => h.key).sort();
+        expect(keys).toEqual(['beherbehereseb', 'martyrsDay']);
+    });
 });

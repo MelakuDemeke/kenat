@@ -1,17 +1,20 @@
 import { toGC, toEC } from './conversions.js';
 import { printMonthCalendarGrid } from './render/printMonthCalendarGrid.js';
-import { monthNames } from './constants.js';
+import { monthNames, holidayInfo } from './constants.js';
 import { Time } from './Time.js';
 import { toGeez } from './geezConverter.js';
 import { getBahireHasab } from './bahireHasab.js';
 import { MonthGrid } from './MonthGrid.js';
+import type { MonthGridHijriMonth } from './MonthGrid.js';
 import { getHolidaysInMonth, getHoliday } from './holidays.js';
 import { getEthiopianDaysInMonth, isValidEthiopianDate, isEthiopianLeapYear, getWeekday } from './utils.js';
 import {
     InvalidEthiopianDateError,
     InvalidDateFormatError,
     UnrecognizedInputError,
-    InvalidInputTypeError
+    InvalidInputTypeError,
+    KenatError,
+    UnknownHolidayError
 } from './errors/errorHandler.js';
 import {
     formatStandard,
@@ -76,6 +79,10 @@ export interface StaticCalendarOptions {
     weekStart?: number;
     holidayFilter?: string | string[] | null;
     mode?: 'christian' | 'muslim' | 'public' | null;
+    /** Show Hijri dates (see MonthGridConfig.showHijri). Defaults to true in 'muslim' mode. */
+    showHijri?: boolean;
+    /** Hijri day adjustment, -2..2 (see MonthGridConfig.hijriAdjustment). */
+    hijriAdjustment?: number;
 }
 
 export interface StaticMonthCalendar {
@@ -84,6 +91,8 @@ export interface StaticMonthCalendar {
     year: number | string;
     headers: string[];
     days: unknown[];
+    /** Present when Hijri dates are shown. */
+    hijriMonths?: MonthGridHijriMonth[];
 }
 
 export interface DistanceOptions {
@@ -449,7 +458,7 @@ export class Kenat {
 
 
     static getMonthCalendar(year: number, month: number, options: StaticCalendarOptions = {}): StaticMonthCalendar {
-        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, mode = "public" } = options;
+        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, mode = "public", showHijri, hijriAdjustment } = options;
 
         const monthGrid = MonthGrid.create({
             year,
@@ -458,7 +467,9 @@ export class Kenat {
             weekdayLang,
             weekStart,
             holidayFilter,
-            mode
+            mode,
+            showHijri,
+            hijriAdjustment
         });
 
         return {
@@ -466,7 +477,8 @@ export class Kenat {
             monthName: monthGrid.monthName,
             year: monthGrid.year,
             headers: monthGrid.headers,
-            days: monthGrid.days
+            days: monthGrid.days,
+            ...(monthGrid.hijriMonths ? { hijriMonths: monthGrid.hijriMonths } : {})
         };
     }
 
@@ -488,7 +500,7 @@ export class Kenat {
      *   - {Array<Array<Object>>} days: The grid of day objects for the month.
      */
     static getYearCalendar(year: number, options: StaticCalendarOptions = {}): StaticMonthCalendar[] {
-        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null } = options;
+        const { useGeez = false, weekdayLang = 'amharic', weekStart = 0, holidayFilter = null, showHijri, hijriAdjustment } = options;
         const fullYear: StaticMonthCalendar[] = [];
 
         for (let month = 1; month <= 13; month++) {
@@ -498,7 +510,9 @@ export class Kenat {
                 useGeez,
                 weekdayLang,
                 weekStart,
-                holidayFilter // Pass filter to MonthGrid
+                holidayFilter, // Pass filter to MonthGrid
+                showHijri,
+                hijriAdjustment
             });
 
             fullYear.push({
@@ -506,7 +520,8 @@ export class Kenat {
                 monthName: monthGrid.monthName,
                 year: monthGrid.year,
                 headers: monthGrid.headers,
-                days: monthGrid.days
+                days: monthGrid.days,
+                ...(monthGrid.hijriMonths ? { hijriMonths: monthGrid.hijriMonths } : {})
             });
         }
 
@@ -864,19 +879,38 @@ export class Kenat {
      * Returns distance from today to the specified holiday occurrence.
      * @param {string} holidayKey
      * @param {{direction?: 'auto'|'future'|'past', units?: ('years'|'months'|'days')[], output?: 'object'|'string', lang?: 'english'|'amharic'}} [options]
+     * @throws {UnknownHolidayError} If the holiday key is unknown.
+     * @throws {KenatError} If the holiday has no occurrence in the requested direction
+     *   within 200 years (e.g. 'dergDownfall', observed only in 1984-2016, with direction 'future').
      */
     static distanceToHoliday(holidayKey: string, options: DistanceToHolidayOptions = {}): DiffBreakdown | string {
+        if (!holidayInfo[holidayKey]) {
+            throw new UnknownHolidayError(holidayKey);
+        }
         const today = new Kenat();
         const next = Kenat._getHolidayOccurrence(holidayKey, today.getEthiopian(), 'next');
         const prev = Kenat._getHolidayOccurrence(holidayKey, today.getEthiopian(), 'prev');
         const direction = options.direction || 'auto';
 
-        let target = next;
-        if (direction === 'past') target = prev;
-        if (direction === 'auto') {
-            const dNext = Math.abs(diffInDays(next.getEthiopian(), today.getEthiopian()));
-            const dPrev = Math.abs(diffInDays(prev.getEthiopian(), today.getEthiopian()));
-            target = dNext <= dPrev ? next : prev;
+        let target: Kenat | null;
+        if (direction === 'past') {
+            target = prev;
+        } else if (direction === 'auto') {
+            // Whichever existing occurrence is closer (the next one on a tie).
+            const candidates = [next, prev].filter((o): o is Kenat => o !== null);
+            target = candidates.reduce<Kenat | null>((best, o) => {
+                if (!best) return o;
+                const dBest = Math.abs(diffInDays(best.getEthiopian(), today.getEthiopian()));
+                const dO = Math.abs(diffInDays(o.getEthiopian(), today.getEthiopian()));
+                return dO < dBest ? o : best;
+            }, null);
+        } else {
+            target = next;
+        }
+
+        if (!target) {
+            const when = direction === 'past' ? 'past ' : direction === 'auto' ? '' : 'upcoming ';
+            throw new KenatError(`No ${when}occurrence of holiday '${holidayKey}' within 200 years of today.`);
         }
 
         return today.distanceTo(target, options);
@@ -912,18 +946,32 @@ export class Kenat {
         throw new Error('Unsupported date input');
     }
 
-    static _getHolidayOccurrence(holidayKey: string, refEth: EthiopianDate, which: 'next' | 'prev'): Kenat {
-        const thisYear = getHoliday(holidayKey, refEth.year);
-        const prevYear = getHoliday(holidayKey, refEth.year - 1);
-        const nextYear = getHoliday(holidayKey, refEth.year + 1);
-        const candidates = [thisYear, prevYear, nextYear].filter((h): h is Holiday => Boolean(h)).map(h => new Kenat(h.ethiopian));
+    /**
+     * Nearest occurrence of a holiday on or after (which='next') or on or before
+     * (which='prev') the reference date, or null if there is none.
+     *
+     * Looks at the reference year and the years either side first, then further
+     * out one year at a time (up to 200 years), so holidays that only existed in
+     * some years (e.g. dergDownfall, 1984-2016) are still found.
+     */
+    static _getHolidayOccurrence(holidayKey: string, refEth: EthiopianDate, which: 'next' | 'prev'): Kenat | null {
         const ref = new Kenat(refEth);
-        const sorted = candidates.sort((a, b) => diffInDays(a.getEthiopian(), ref.getEthiopian()) - diffInDays(b.getEthiopian(), ref.getEthiopian()));
-        if (which === 'prev') {
-            const past = candidates.filter(c => diffInDays(c.getEthiopian(), ref.getEthiopian()) <= 0).sort((a, b) => Math.abs(diffInDays(a.getEthiopian(), ref.getEthiopian())) - Math.abs(diffInDays(b.getEthiopian(), ref.getEthiopian())));
-            return past[0] || sorted[0];
+        const dist = (c: Kenat) => diffInDays(c.getEthiopian(), ref.getEthiopian());
+        const step = which === 'next' ? 1 : -1;
+
+        for (let offset = 0; offset <= 200; offset++) {
+            const years = offset === 0
+                ? [refEth.year - 1, refEth.year, refEth.year + 1]
+                : [refEth.year + step * (offset + 1)];
+            const matches = years
+                .map((year) => getHoliday(holidayKey, year))
+                .filter((h): h is Holiday => Boolean(h))
+                .map((h) => new Kenat(h.ethiopian))
+                .filter((c) => (which === 'prev' ? dist(c) <= 0 : dist(c) >= 0));
+            if (matches.length) {
+                return matches.reduce((best, c) => (Math.abs(dist(c)) < Math.abs(dist(best)) ? c : best));
+            }
         }
-        const future = candidates.filter(c => diffInDays(c.getEthiopian(), ref.getEthiopian()) >= 0).sort((a, b) => Math.abs(diffInDays(a.getEthiopian(), ref.getEthiopian())) - Math.abs(diffInDays(b.getEthiopian(), ref.getEthiopian())));
-        return future[0] || sorted[0];
+        return null;
     }
 }

@@ -1,6 +1,7 @@
 import { getFastingPeriod, getFastingInfo, getFastingDays } from '../src/fasting.js';
 import { FastingKeys } from '../src/constants.js';
 import { getBahireHasab } from '../src/bahireHasab.js';
+import { getHoliday } from '../src/holidays.js';
 import { addDays, diffInDays } from '../src/dayArithmetic.js';
 import { getWeekday, getEthiopianDaysInMonth } from '../src/utils.js';
 
@@ -35,9 +36,10 @@ describe('getFastingPeriod', () => {
 
         test('should return the correct start and end dates for Fast of the Prophets (Tsome Nebiyat)', () => {
             const period = getFastingPeriod(FastingKeys.TSOME_NEBIYAT, year)!;
-            // This is a fixed fast from Hidar 15 to Tahsas 28. This test was already correct.
+            // Hidar 15 to the eve of Genna. 2016 follows a leap year, so Genna is on
+            // Tahsas 28 and the fast ends on Tahsas 27.
             expect(period.start).toEqual({ year: 2016, month: 3, day: 15 });
-            expect(period.end).toEqual({ year: 2016, month: 4, day: 28 });
+            expect(period.end).toEqual({ year: 2016, month: 4, day: 27 });
         });
     });
 
@@ -97,13 +99,13 @@ describe('getFastingInfo', () => {
         expect(info.period!.start).toEqual({ year: 2016, month: 7, day: 2 });
     });
 
-    test('returns info for Filseta (fixed Nehase 1-14)', () => {
+    test('returns info for Filseta (fixed Nehase 1-15)', () => {
         const info = getFastingInfo(FastingKeys.FILSETA, year, { lang: 'amharic' })!;
         expect(info).toBeTruthy();
         expect(info.key).toBe(FastingKeys.FILSETA);
         expect(info.name).toBe('ፍልሰታ');
         expect(info.period!.start).toEqual({ year: 2016, month: 12, day: 1 });
-        expect(info.period!.end).toEqual({ year: 2016, month: 12, day: 14 });
+        expect(info.period!.end).toEqual({ year: 2016, month: 12, day: 15 });
     });
 });
 
@@ -181,4 +183,18 @@ describe('Abiy Tsome length', () => {
             expect(getWeekday(period.end)).toBe(6); // Saturday
         },
     );
+});
+
+describe('Tsome Nebiyat ends on the eve of Genna', () => {
+    test.each([1893, 1950, 2000, 2015, 2016, 2017, 2018, 2019, 2020, 2050, 2091])('ends the day before Genna in %i', (year) => {
+        const period = getFastingPeriod(FastingKeys.TSOME_NEBIYAT, year)!;
+        const genna = getHoliday('gena', year)!.ethiopian;
+        expect(period.start).toEqual({ year, month: 3, day: 15 });
+        expect(addDays(period.end, 1)).toEqual(genna);
+    });
+
+    test('ends on Tahsas 28 in an ordinary year', () => {
+        const period = getFastingPeriod(FastingKeys.TSOME_NEBIYAT, 2017)!;
+        expect(period.end).toEqual({ year: 2017, month: 4, day: 28 });
+    });
 });

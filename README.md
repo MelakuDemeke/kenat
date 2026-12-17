@@ -65,6 +65,7 @@ Kenat (Amharic: ቀናት) is a comprehensive JavaScript library for the Ethiopi
 - 🕒 **Ethiopian Time**: Convert between 24-hour Gregorian and 12-hour Ethiopian time systems.
 - 🗓️ **Calendar Generation**: Create monthly or yearly calendar grids with customizable options.
 - 🕌 **Fasting Periods**: Calculate Orthodox Christian fasting periods and Islamic Ramadan dates.
+- ☪️ **Hijri Calendar & Muslim Mode**: Umm al-Qura Hijri dates side by side with Ethiopian dates, Islamic observances and Sunnah fast days.
 - 📅 **Date Range Generation**: Generate arrays of dates between two Ethiopian dates.
 - 🏷️ **Holiday Distance Helpers**: Find distances to next/previous holiday occurrences.
 - 📊 **Multiple Output Formats**: Support for ISO strings, JSON serialization, custom formatting, and structured data.
@@ -207,6 +208,27 @@ const religiousHolidays = getHolidaysForYear(2017, {
 });
 ```
 
+`public` returns the 12 days off set by Proclamation No. 1334/2024. Martyrs' Day and Nations, Nationalities and Peoples' Day are tagged `memorial` (commemorated, not a day off).
+
+### Islamic Holidays
+
+Eid al-Fitr, Eid al-Adha and Moulid use the dates Ethiopia actually observed for
+2018-2025 (Gregorian; see `confirmedIslamicHolidays`). Other years are calculated
+with the Umm al-Qura calendar (see Hijri Calendar and Muslim Mode below) and tagged
+`HolidayTags.ESTIMATED`, because the real date depends on moon sighting and can
+differ by a day.
+
+```js
+getHoliday('eidFitr', 2016).gregorian; // → { year: 2024, month: 4, day: 10 } (observed)
+getHoliday('eidAdha', 2022).tags;      // → ['public', 'religious', 'muslim', 'estimated']
+```
+
+### Holidays That Changed Over Time
+
+Downfall of the Derg (Ginbot 20, May 28) was a public holiday from 1992 until
+Proclamation No. 1334/2024, so `getHoliday('dergDownfall', year)` returns it
+only for Ethiopian years 1984-2016 (and `null` for other years).
+
 ### Check if a Specific Date is a Holiday
 
 ```js
@@ -226,7 +248,7 @@ console.log(bahireHasab.evangelist);
 // → { name: 'ማቴዎስ', remainder: 1 }
 
 console.log(bahireHasab.movableFeasts.fasika.ethiopian);
-// → { year: 2017, month: 8, day: 21 }
+// → { year: 2017, month: 8, day: 12 }
 ```
 
 ```js
@@ -348,16 +370,78 @@ new Kenat().printThisMonth();
 ### Fasting Periods
 
 ```js
-import { getFastingPeriod, getFastingInfo } from 'kenat';
+import { getFastingPeriod, getFastingInfo, getFastingDays, FastingKeys } from 'kenat';
 
-// Get Lent fasting period
-const lent = getFastingPeriod('ABIY_TSOME', 2017);
+// Get Lent fasting period (55 days, through the Saturday before Fasika)
+const lent = getFastingPeriod(FastingKeys.ABIY_TSOME, 2017);
 console.log(lent);
-// → { start: { year: 2017, month: 7, day: 16 }, end: { year: 2017, month: 8, day: 12 } }
+// → { start: { year: 2017, month: 6, day: 17 }, end: { year: 2017, month: 8, day: 11 } }
 
 // Get fasting information
-const fastingInfo = getFastingInfo('NINEVEH', 2017);
+const fastingInfo = getFastingInfo(FastingKeys.NINEVEH, 2017);
+
+// Days of a fast that fall in a given month (Nineveh 2017 is Yekatit 3-5)
+getFastingDays(FastingKeys.NINEVEH, 2017, 6); // → [3, 4, 5]
+
+// Weekly Wednesday/Friday fast. Not kept in the 50 days after Fasika, or on
+// Genna, Timket and Meskel when they fall on a Wednesday or Friday.
+getFastingDays(FastingKeys.TSOME_DIHENET, 2017, 5);
+
+// Gahad: the eves of Timket (Tir 10) and Genna, kept as fast days every year.
+getFastingPeriod(FastingKeys.GAHAD, 2017);
+// → { start: { year: 2017, month: 5, day: 10 }, end: { year: 2017, month: 5, day: 10 } }
+getFastingPeriod(FastingKeys.GAHAD_GENNA, 2017); // → Tahsas 28 (27 after a leap year)
 ```
+
+Orthodox fasts available as `FastingKeys`: `TSOME_NEBIYAT` (Hidar 15 to the eve of
+Genna), `GAHAD_GENNA`, `GAHAD`, `NINEVEH`, `ABIY_TSOME` (55 days) and its three
+parts `TSOME_HIRKAL` (8 days), `TSOME_ARBA` (40 days) and `HIMAMAT` (Holy Week,
+7 days), `TSOME_HAWARYAT`, `FILSETA` (Nehase 1-15), `TSOME_DIHENET` (Wednesdays
+and Fridays) and the optional `TSOME_TSIGE` (Meskerem 26 to Hidar 6, tagged
+`optional`). The weekly fast is not kept in the 50 days after Fasika, or on
+Genna, Timket and Meskel when they fall on a Wednesday or Friday.
+
+Ramadan (`FastingKeys.RAMADAN`) is the Umm al-Qura month of Ramadan, ending the day
+before the observed Eid al-Fitr when that date is known (see Islamic Holidays above).
+
+### Hijri Calendar and Muslim Mode
+
+Hijri dates use the Umm al-Qura calendar (1924-2077; the arithmetic Islamic
+calendar outside that range). The same table is built into every Kenat port, so
+the result does not depend on the JavaScript runtime. The real month start
+depends on moon sighting, so every function takes an `adjustment` of -2 to 2 days.
+
+```js
+import { toHijri, fromHijri, formatHijri, gregorianToHijri, hijriToGregorian, getIslamicObservances, MonthGrid } from 'kenat';
+
+toHijri(2019, 4, 8);                 // → { year: 1448, month: 7, day: 8 }
+toHijri(2019, 4, 8, -1);             // → { year: 1448, month: 7, day: 7 }
+fromHijri(1447, 9, 1);               // → { year: 2018, month: 6, day: 11 } (1 Ramadan 1447)
+formatHijri(toHijri(2019, 4, 8), 'english'); // → '8 Rajab 1448 AH' ('amharic' and 'arabic' too)
+gregorianToHijri({ year: 2026, month: 2, day: 18 }); // → { year: 1447, month: 9, day: 1 }
+hijriToGregorian(1447, 9, 1);        // → { year: 2026, month: 2, day: 18 }
+
+// Islamic New Year, Ashura, Isra and Mi'raj, Mid-Sha'ban, Ramadan start/end,
+// Laylat al-Qadr, first ten of Dhul Hijjah (start/end), Day of Arafah, six days
+// of Shawwal (start/end), and Sunnah fast days (Mondays/Thursdays, Ayyam al-Bid).
+getIslamicObservances(2018, null, { lang: 'english' });   // whole year
+getIslamicObservances(2018, 7, { hijriAdjustment: -1 });  // one month
+
+// Muslim mode: Hijri date on every day, Islamic holidays, observances and Jummah.
+const grid = MonthGrid.create({ year: 2018, month: 7, mode: 'muslim', weekdayLang: 'english', hijriAdjustment: 0 });
+grid.hijriMonths;               // → Ramadan and Shawwal 1447
+grid.days.find(Boolean).hijri;  // → { year: 1447, month: 9, day: ..., monthName: 'Ramadan' }
+```
+
+Each observance has a `kind` (`day`, `night`, `fast`, `start` or `end`) and tags:
+`observance` for notable days, nights and period markers, `sunnah-fast` for
+voluntary fast days. Sunnah fasts are not marked during Ramadan, on Eid, or on
+the days of Tashriq. Days tied to an Eid (end of Ramadan, Day of Arafah, ...)
+follow Kenat's Eid date, which uses Ethiopia's observed date when it is known.
+Pass `showHijri: true` to show Hijri dates in any other mode. A non-zero
+`hijriAdjustment` also moves calculated (`estimated`) Islamic holidays in the grid.
+`Kenat.getMonthCalendar` and `Kenat.getYearCalendar` accept the same `showHijri`
+and `hijriAdjustment` options.
 
 ### Holiday Distance Helpers
 
@@ -501,7 +585,7 @@ new Kenat(new Date())         // Gregorian Date object
 ### Utility Functions
 
 #### Date Conversion
-- `toEC(year, month, day)` - Gregorian to Ethiopian
+- `toEC(year, month, day)` - Gregorian to Ethiopian (any date from the start of the Ethiopian era onward; no longer limited to 1900-2100)
 - `toGC(year, month, day)` - Ethiopian to Gregorian
 - `toGeez(number)` - Convert to Geez numerals
 - `toArabic(geezString)` - Convert from Geez numerals
@@ -516,8 +600,14 @@ new Kenat(new Date())         // Gregorian Date object
 #### Fasting & Religious Calendar
 - `getFastingPeriod(fastKey, year)` - Get fasting period dates
 - `getFastingInfo(fastKey, year)` - Get fasting information
-- `getFastingDays(fastKey, year)` - Get the list of individual fasting days
+- `getFastingDays(fastKey, year, month)` - Get the fasting days of a fast that fall in a month
 - `getBahireHasab(year)` - Get Bahire Hasab calculations
+- `getIslamicObservances(year, month?, { lang, hijriAdjustment })` - Islamic observances and Sunnah fast days
+
+#### Hijri Calendar
+- `toHijri(year, month, day, adjustment?)` / `fromHijri(hYear, hMonth, hDay, adjustment?)` - Ethiopian <-> Hijri
+- `gregorianToHijri(date, adjustment?)` / `hijriToGregorian(hYear, hMonth, hDay, adjustment?)` - Gregorian <-> Hijri
+- `hijriMonthLength(hYear, hMonth)`, `hijriMonthName(month, lang)`, `formatHijri(hijri, lang)`
 
 #### Calendar Generation
 - `Kenat.getMonthCalendar(year, month, options)` - Generate month calendar
@@ -533,7 +623,10 @@ new Kenat(new Date())         // Gregorian Date object
 - `HolidayTags` - Holiday category tags
 - `HolidayNames` - Holiday name constants
 - `monthNames` - Month name arrays in multiple languages (includes an English `gregorian` set)
-- `FastingKeys` - Fasting period keys
+- `FastingKeys` - Fasting period keys (including `GAHAD`, `GAHAD_GENNA`, `TSOME_HIRKAL`, `TSOME_ARBA`, `HIMAMAT`, `TSOME_TSIGE`)
+- `HIJRI_MONTH_NAMES` - Hijri month names in English, Amharic and Arabic
+- `islamicObservanceInfo` - Names and descriptions of the Islamic observances
+- `confirmedIslamicHolidays` - Gregorian dates Ethiopia observed for Eid al-Fitr, Eid al-Adha and Moulid (2018-2025)
 
 For detailed method signatures and advanced usage, refer to the [full documentation](https://kenat.et/doc).
 

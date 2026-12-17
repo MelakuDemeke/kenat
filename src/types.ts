@@ -37,6 +37,28 @@ export interface Holiday {
     gregorian?: GregorianDate;
 }
 
+/** A Hijri (Islamic, Umm al-Qura) date. */
+export interface HijriDate {
+    year: number;
+    month: number;
+    day: number;
+}
+
+/** What an Islamic observance marks. */
+export type IslamicObservanceKind = 'day' | 'night' | 'fast' | 'start' | 'end';
+
+/** An Islamic observance (notable day/night, period marker or Sunnah fast day); see getIslamicObservances. */
+export interface IslamicObservance {
+    key: string;
+    kind: IslamicObservanceKind;
+    name: string;
+    description: string;
+    tags: string[];
+    ethiopian: EthiopianDate;
+    gregorian: GregorianDate;
+    hijri: HijriDate;
+}
+
 export interface DateRange {
     start: EthiopianDate;
     end: EthiopianDate;
