@@ -1,6 +1,6 @@
 import { toGC, toEC } from './conversions.js';
 import { printMonthCalendarGrid } from './render/printMonthCalendarGrid.js';
-import { monthNames } from './constants.js';
+import { monthNames, holidayInfo } from './constants.js';
 import { Time } from './Time.js';
 import { toGeez } from './geezConverter.js';
 import { getBahireHasab } from './bahireHasab.js';
@@ -11,7 +11,9 @@ import {
     InvalidEthiopianDateError,
     InvalidDateFormatError,
     UnrecognizedInputError,
-    InvalidInputTypeError
+    InvalidInputTypeError,
+    KenatError,
+    UnknownHolidayError
 } from './errors/errorHandler.js';
 import {
     formatStandard,
@@ -864,19 +866,38 @@ export class Kenat {
      * Returns distance from today to the specified holiday occurrence.
      * @param {string} holidayKey
      * @param {{direction?: 'auto'|'future'|'past', units?: ('years'|'months'|'days')[], output?: 'object'|'string', lang?: 'english'|'amharic'}} [options]
+     * @throws {UnknownHolidayError} If the holiday key is unknown.
+     * @throws {KenatError} If the holiday has no occurrence in the requested direction
+     *   within 200 years (e.g. 'dergDownfall', observed only in 1984-2016, with direction 'future').
      */
     static distanceToHoliday(holidayKey: string, options: DistanceToHolidayOptions = {}): DiffBreakdown | string {
+        if (!holidayInfo[holidayKey]) {
+            throw new UnknownHolidayError(holidayKey);
+        }
         const today = new Kenat();
         const next = Kenat._getHolidayOccurrence(holidayKey, today.getEthiopian(), 'next');
         const prev = Kenat._getHolidayOccurrence(holidayKey, today.getEthiopian(), 'prev');
         const direction = options.direction || 'auto';
 
-        let target = next;
-        if (direction === 'past') target = prev;
-        if (direction === 'auto') {
-            const dNext = Math.abs(diffInDays(next.getEthiopian(), today.getEthiopian()));
-            const dPrev = Math.abs(diffInDays(prev.getEthiopian(), today.getEthiopian()));
-            target = dNext <= dPrev ? next : prev;
+        let target: Kenat | null;
+        if (direction === 'past') {
+            target = prev;
+        } else if (direction === 'auto') {
+            // Whichever existing occurrence is closer (the next one on a tie).
+            const candidates = [next, prev].filter((o): o is Kenat => o !== null);
+            target = candidates.reduce<Kenat | null>((best, o) => {
+                if (!best) return o;
+                const dBest = Math.abs(diffInDays(best.getEthiopian(), today.getEthiopian()));
+                const dO = Math.abs(diffInDays(o.getEthiopian(), today.getEthiopian()));
+                return dO < dBest ? o : best;
+            }, null);
+        } else {
+            target = next;
+        }
+
+        if (!target) {
+            const when = direction === 'past' ? 'past ' : direction === 'auto' ? '' : 'upcoming ';
+            throw new KenatError(`No ${when}occurrence of holiday '${holidayKey}' within 200 years of today.`);
         }
 
         return today.distanceTo(target, options);
@@ -912,18 +933,32 @@ export class Kenat {
         throw new Error('Unsupported date input');
     }
 
-    static _getHolidayOccurrence(holidayKey: string, refEth: EthiopianDate, which: 'next' | 'prev'): Kenat {
-        const thisYear = getHoliday(holidayKey, refEth.year);
-        const prevYear = getHoliday(holidayKey, refEth.year - 1);
-        const nextYear = getHoliday(holidayKey, refEth.year + 1);
-        const candidates = [thisYear, prevYear, nextYear].filter((h): h is Holiday => Boolean(h)).map(h => new Kenat(h.ethiopian));
+    /**
+     * Nearest occurrence of a holiday on or after (which='next') or on or before
+     * (which='prev') the reference date, or null if there is none.
+     *
+     * Looks at the reference year and the years either side first, then further
+     * out one year at a time (up to 200 years), so holidays that only existed in
+     * some years (e.g. dergDownfall, 1984-2016) are still found.
+     */
+    static _getHolidayOccurrence(holidayKey: string, refEth: EthiopianDate, which: 'next' | 'prev'): Kenat | null {
         const ref = new Kenat(refEth);
-        const sorted = candidates.sort((a, b) => diffInDays(a.getEthiopian(), ref.getEthiopian()) - diffInDays(b.getEthiopian(), ref.getEthiopian()));
-        if (which === 'prev') {
-            const past = candidates.filter(c => diffInDays(c.getEthiopian(), ref.getEthiopian()) <= 0).sort((a, b) => Math.abs(diffInDays(a.getEthiopian(), ref.getEthiopian())) - Math.abs(diffInDays(b.getEthiopian(), ref.getEthiopian())));
-            return past[0] || sorted[0];
+        const dist = (c: Kenat) => diffInDays(c.getEthiopian(), ref.getEthiopian());
+        const step = which === 'next' ? 1 : -1;
+
+        for (let offset = 0; offset <= 200; offset++) {
+            const years = offset === 0
+                ? [refEth.year - 1, refEth.year, refEth.year + 1]
+                : [refEth.year + step * (offset + 1)];
+            const matches = years
+                .map((year) => getHoliday(holidayKey, year))
+                .filter((h): h is Holiday => Boolean(h))
+                .map((h) => new Kenat(h.ethiopian))
+                .filter((c) => (which === 'prev' ? dist(c) <= 0 : dist(c) >= 0));
+            if (matches.length) {
+                return matches.reduce((best, c) => (Math.abs(dist(c)) < Math.abs(dist(best)) ? c : best));
+            }
         }
-        const future = candidates.filter(c => diffInDays(c.getEthiopian(), ref.getEthiopian()) >= 0).sort((a, b) => Math.abs(diffInDays(a.getEthiopian(), ref.getEthiopian())) - Math.abs(diffInDays(b.getEthiopian(), ref.getEthiopian())));
-        return future[0] || sorted[0];
+        return null;
     }
 }

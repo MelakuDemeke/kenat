@@ -1,5 +1,6 @@
 import { jest } from '@jest/globals';
 import { Kenat } from '../src/Kenat.js';
+import { KenatError, UnknownHolidayError } from '../src/errors/errorHandler.js';
 
 describe('Kenat class', () => {
     test('should create an instance with current date', () => {
@@ -269,5 +270,47 @@ describe('distanceToHoliday()', () => {
     test('direction future uses the next occurrence', () => {
         expect(Kenat.distanceToHoliday('enkutatash', { direction: 'future', units: ['days'] }))
             .toEqual({ sign: 1, totalDays: 362, days: 362 });
+    });
+});
+
+describe('distanceToHoliday() for a holiday outside its years', () => {
+    // December 17, 2026 is Tahsas 8, 2019. The last Downfall of the Derg holiday
+    // was Ginbot 20, 2016 (May 28, 2024), 933 days earlier; there is no next one.
+    beforeEach(() => {
+        jest.useFakeTimers({ now: new Date(2026, 11, 17, 12, 0) });
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test('today is Tahsas 8, 2019', () => {
+        expect(new Kenat().getEthiopian()).toEqual({ year: 2019, month: 4, day: 8 });
+    });
+
+    test('direction past finds the last occurrence', () => {
+        expect(Kenat.distanceToHoliday('dergDownfall', { direction: 'past', units: ['days'] }))
+            .toEqual({ sign: -1, totalDays: 933, days: 933 });
+    });
+
+    test('direction auto uses the only occurrence that exists', () => {
+        expect(Kenat.distanceToHoliday('dergDownfall', { units: ['days'] }))
+            .toMatchObject({ totalDays: 933, days: 933 });
+    });
+
+    test('direction future throws a KenatError', () => {
+        expect(() => Kenat.distanceToHoliday('dergDownfall', { direction: 'future' })).toThrow(KenatError);
+        expect(() => Kenat.distanceToHoliday('dergDownfall', { direction: 'future' }))
+            .toThrow("No upcoming occurrence of holiday 'dergDownfall' within 200 years of today.");
+    });
+
+    test('an unknown holiday key throws UnknownHolidayError', () => {
+        expect(() => Kenat.distanceToHoliday('notAHoliday')).toThrow(UnknownHolidayError);
+    });
+
+    test('_getHolidayOccurrence returns null when there is no occurrence', () => {
+        expect(Kenat._getHolidayOccurrence('dergDownfall', { year: 2019, month: 4, day: 8 }, 'next')).toBeNull();
+        expect(Kenat._getHolidayOccurrence('dergDownfall', { year: 2019, month: 4, day: 8 }, 'prev')!.getEthiopian())
+            .toEqual({ year: 2016, month: 9, day: 20 });
     });
 });
