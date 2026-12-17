@@ -67,6 +67,8 @@ export const HolidayTags = {
   MUSLIM: "muslim",
   STATE: "state",
   CULTURAL: "cultural",
+  // Commemorated nationally but not a day off (Proclamation No. 1334/2024).
+  MEMORIAL: "memorial",
   OTHER: "other",
 } as const;
 

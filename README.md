@@ -207,6 +207,8 @@ const religiousHolidays = getHolidaysForYear(2017, {
 });
 ```
 
+`public` returns the 12 days off set by Proclamation No. 1334/2024. Martyrs' Day and Nations, Nationalities and Peoples' Day are tagged `memorial` (commemorated, not a day off).
+
 ### Check if a Specific Date is a Holiday
 
 ```js

@@ -1,4 +1,4 @@
-import { getHolidaysInMonth, getHoliday } from '../src/holidays.js';
+import { getHolidaysInMonth, getHoliday, getHolidaysForYear } from '../src/holidays.js';
 import { getMovableHoliday } from '../src/bahireHasab.js';
 import { toGC } from '../src/conversions.js';
 import { InvalidInputTypeError } from '../src/errors/errorHandler.js';
@@ -120,4 +120,17 @@ describe('Holiday Calculation', () => {
         });
     });
 
+});
+
+describe('public holiday tags', () => {
+    // Proclamation No. 1334/2024: 12 public holidays (days off); Martyrs' Day and Nations, Nationalities and Peoples' Day are memorial days only.
+    test('the public filter returns exactly the 12 legal days off', () => {
+        const keys = getHolidaysForYear(2018, { filter: 'public' }).map((h) => h.key).sort();
+        expect(keys).toEqual(['enkutatash', 'meskel', 'gena', 'timket', 'adwa', 'labour', 'patriots', 'siklet', 'fasika', 'eidFitr', 'eidAdha', 'moulid'].sort());
+    });
+
+    test('memorial days are not public', () => {
+        const keys = getHolidaysForYear(2018, { filter: 'memorial' }).map((h) => h.key).sort();
+        expect(keys).toEqual(['beherbehereseb', 'martyrsDay']);
+    });
 });

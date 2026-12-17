@@ -37,7 +37,7 @@ const fixedHolidays: Record<string, FixedHoliday> = {
     beherbehereseb: {
         month: 3,
         day: 29,
-        tags: [HolidayTags.PUBLIC, HolidayTags.STATE],
+        tags: [HolidayTags.STATE, HolidayTags.MEMORIAL],
     },
     gena: {
         month: 4,
@@ -52,7 +52,7 @@ const fixedHolidays: Record<string, FixedHoliday> = {
     martyrsDay: {
         month: 6,
         day: 12,
-        tags: [HolidayTags.PUBLIC, HolidayTags.STATE],
+        tags: [HolidayTags.STATE, HolidayTags.MEMORIAL],
     },
     adwa: { month: 6, day: 23, tags: [HolidayTags.PUBLIC, HolidayTags.STATE] },
     labour: { month: 8, day: 23, tags: [HolidayTags.PUBLIC, HolidayTags.STATE] },
