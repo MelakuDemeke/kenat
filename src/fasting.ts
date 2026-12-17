@@ -2,7 +2,7 @@ import { getBahireHasab } from './bahireHasab.js';
 import { findHijriMonthRanges } from './holidays.js';
 import { addDays, diffInDays } from './dayArithmetic.js';
 import { fastingInfo, FastingKeys } from './constants.js';
-import { getWeekday, getEthiopianDaysInMonth, validateNumericInputs, validateEthiopianDateObject } from './utils.js';
+import { getWeekday, getEthiopianDaysInMonth, isEthiopianLeapYear, validateNumericInputs, validateEthiopianDateObject } from './utils.js';
 import type { EthiopianDate, Lang, DateRange } from './types.js';
 
 /**
@@ -45,7 +45,10 @@ export function getFastingPeriod(fastKey: string, ethiopianYear: number): DateRa
 
         case FastingKeys.TSOME_NEBIYAT: {
             const start: EthiopianDate = { year: ethiopianYear, month: 3, day: 15 };
-            const end: EthiopianDate = { year: ethiopianYear, month: 4, day: 28 };
+            // Ends on the eve of Genna, which falls on Tahsas 28 (not 29) in the
+            // year after a leap year, so the fast then ends on Tahsas 27.
+            const endDay = isEthiopianLeapYear(ethiopianYear - 1) ? 27 : 28;
+            const end: EthiopianDate = { year: ethiopianYear, month: 4, day: endDay };
             return { start, end };
         }
 
