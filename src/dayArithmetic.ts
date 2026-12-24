@@ -178,7 +178,7 @@ export function diffInYears(a: EthiopianDate, b: EthiopianDate): number {
 
 /**
  * Calculates a human-friendly breakdown between two Ethiopian dates.
- * Iteratively accumulates years, then months, then days to avoid off-by-one issues.
+ * Counts whole years, then whole months, then the days that are left.
  *
  * @param {Object} a - First Ethiopian date { year, month, day }.
  * @param {Object} b - Second Ethiopian date { year, month, day }.
@@ -197,13 +197,16 @@ export function diffBreakdown(a: EthiopianDate, b: EthiopianDate, options: { uni
     const later = sign >= 0 ? a : b;
     const earlier = sign >= 0 ? b : a;
 
+    // Every step is taken from the earlier date itself. Stepping from the previous result
+    // would keep a day that Pagume (5 or 6 days) had cut short for all the steps after it.
+    let years = 0;
+    let months = 0;
     let cursor: EthiopianDate = { ...earlier };
     const result: DiffBreakdown = { sign, totalDays: Math.abs(totalDaysDiff) };
 
     if (units.includes('years')) {
-        let years = 0;
         while (true) {
-            const next = addYears(cursor, 1);
+            const next = addYears(earlier, years + 1);
             if (diffInDays(later, next) >= 0) {
                 years += 1;
                 cursor = next;
@@ -215,9 +218,8 @@ export function diffBreakdown(a: EthiopianDate, b: EthiopianDate, options: { uni
     }
 
     if (units.includes('months')) {
-        let months = 0;
         while (true) {
-            const next = addMonths(cursor, 1);
+            const next = addMonths(earlier, years * 13 + months + 1);
             if (diffInDays(later, next) >= 0) {
                 months += 1;
                 cursor = next;

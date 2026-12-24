@@ -233,3 +233,21 @@ describe('KenatDiffInYearsTests', () => {
     expect(a.diffInYears(b)).toBe(-2);
   });
 });
+
+describe('KenatDistanceAcrossPagumeTests', () => {
+  const breakdown = (from: string, to: string) => new Kenat(from).distanceTo(new Kenat(to));
+
+  test('Counts whole months for a day that Pagume does not have', () => {
+    expect(new Kenat('2016/10/30').addMonths(5).getEthiopian()).toEqual({ year: 2017, month: 2, day: 30 });
+    expect(breakdown('2016/10/30', '2017/02/30')).toEqual({ sign: 1, totalDays: 125, years: 0, months: 5, days: 0 });
+    expect(breakdown('2017/02/30', '2016/10/30')).toEqual({ sign: -1, totalDays: 125, years: 0, months: 5, days: 0 });
+  });
+
+  test('Counts the days after the last whole month', () => {
+    expect(breakdown('2016/12/20', '2017/01/25')).toEqual({ sign: 1, totalDays: 40, years: 0, months: 2, days: 5 });
+  });
+
+  test('Counts whole years between two leap days', () => {
+    expect(breakdown('2015/13/06', '2019/13/06')).toEqual({ sign: 1, totalDays: 1461, years: 4, months: 0, days: 0 });
+  });
+});
